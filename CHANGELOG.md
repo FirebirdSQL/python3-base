@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
-## Development
+## [2.0.4] - 2026-10-23
 
 ### Added
 
@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Generated `llms.txt` for the published documentation.
 - Hatch scripts for regenerating the configuration and test protobuf bindings.
 - `AGENTS.md` and per-module development guides.
+- A modular coding-agent skill for using `firebird-base`.
+- A development roadmap.
+- A Hatch command to package the agent skill as a ZIP archive.
 
 ### Changed
 
@@ -21,13 +24,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Linked the published changelog to this file and expanded the configuration, collections,
   buffer, logging, trace, and protobuf documentation.
 - Updated the protobuf tests and regenerated the test protobuf binding.
+- Added Python 3.14 and 3.15 package classifiers and Python 3.15 to the Hatch test matrix.
+- Added light and dark themes to the published documentation.
 
 ### Fixed
 
 - Corrected the public protobuf descriptor registration name to `register_descriptor()`;
   the previous `register_decriptor()` spelling remains as a deprecated alias until 3.0.
-- Corrected configuration, trace, and signal documentation examples and their generated
-  API references.
+- Corrected configuration, trace, and signal documentation examples.
+- Corrected attribute and signature rendering in the generated API reference.
 
 ## [2.0.3] - 2026-04-17
 

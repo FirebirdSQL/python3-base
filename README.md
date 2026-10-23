@@ -24,7 +24,7 @@ Import the submodules you need, for example `import firebird.base.config`.
 
 ## Documentation
 
-For module guides and API details, see the [firebird-base documentation](https://firebird-base.rtfd.io/).
+For module guides and API details, see the [firebird-base documentation](https://firebird-base.readthedocs.io/).
 
 ## Agent skill
 

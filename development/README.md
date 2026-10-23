@@ -48,3 +48,4 @@ using `hatch run build-test-proto` provide test fixtures.
 
 The module documents below describe implementation boundaries and change points. For public
 API usage, consult the source docstrings and `docs/docs/<module>.md`.
+See the [roadmap](roadmap.md) for planned development.

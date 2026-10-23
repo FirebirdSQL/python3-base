@@ -62,7 +62,7 @@ show_signature_annotations = true
 
 [project.plugins.llmstxt]
 enabled = true
-markdown_description = "For version 2.0.3"
+markdown_description = "For version 2.0.4"
 sections = {
 "Home" = ["index.md"],
 "Introduction" = [

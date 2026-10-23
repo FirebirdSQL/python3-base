@@ -27,7 +27,7 @@ to its published API documentation.
 
 ## Documentation and version checks
 
-The published [llms.txt](https://firebird-base.rtfd.io/llms.txt) is the current documentation
+The published [llms.txt](https://firebird-base.readthedocs.io/llms.txt) is the current documentation
 index. It links to separate Markdown pages for library modules; use the relevant page for
 exact signatures and detailed API behavior. Check the version named in that index against
 the installed library before copying examples, especially when working with older releases.
