@@ -29,7 +29,7 @@ using `hatch run build-test-proto` provide test fixtures.
 ## Development workflow
 
 - `pyproject.toml` is the source for Python support (`>=3.11,<4`), Hatch build settings,
-  the test matrix (3.11 through 3.14), and Ruff rules. The wheel packages `src/firebird`;
+  the test matrix (3.11 through 3.15), and Ruff rules. The wheel packages `src/firebird`;
   the sdist includes `src`.
 - Use `hatch test` from the repository root for the configured matrix, or `hatch run hatch-test.py3.11:pytest tests/test_buffer.py`
   for a focused module run when that environment exists. Run `hatch run ruff check src/firebird/base`
@@ -38,6 +38,7 @@ using `hatch run build-test-proto` provide test fixtures.
   `hatch run doc:build` builds it. Command `hatch run doc:docset` generates Dash/Zeal docset
   distribution in `dist/` directory. `development/` is for architecture, module boundaries,
   and maintenance information.
+- `hatch run build-skill` packages `skills/firebird-base/` as a versioned ZIP in `dist/`.
 - Tests mirror modules under `tests/test_*.py`; `config` has one file per option or feature
   under `tests/config/`. Some modules hold global registries or managers, so tests that mutate
   them must reset their state.
