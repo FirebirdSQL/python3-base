@@ -26,3 +26,9 @@ pip install firebird-base
     You can download docset for [Dash](https://kapeli.com/dash) (MacOS) or
     [Zeal](https://zealdocs.org/) (Windows / Linux) documentation
     readers from [releases](https://github.com/FirebirdSQL/python3-base/releases) at github.
+
+## Agent skill
+
+The `firebird-base` agent skill provides guidance for using individual modules. Download
+`firebird-base-<version>-skill.zip` from [GitHub releases](https://github.com/FirebirdSQL/python3-base/releases)
+and extract its `firebird-base/` directory into your coding agent's skills directory.

@@ -29,8 +29,10 @@ For module guides and API details, see the [firebird-base documentation](https:/
 ## Agent skill
 
 The [firebird-base skill](skills/firebird-base/SKILL.md) provides guidance for using individual
-modules. Copy or link its entire `skills/firebird-base` directory from this repository into
-the skill directory used by your coding agent:
+modules. Download `firebird-base-<version>-skill.zip` from
+[GitHub releases](https://github.com/FirebirdSQL/python3-base/releases) and extract its
+`firebird-base/` directory into the skill directory used by your coding agent. You can also
+copy or link the `skills/firebird-base` directory from this repository:
 
 | Agent | User skill directory |
 | --- | --- |
