@@ -32,7 +32,7 @@ using `hatch run build-test-proto` provide test fixtures.
   the test matrix (3.11 through 3.15), and Ruff rules. The wheel packages `src/firebird`;
   the sdist includes `src`.
 - Use `hatch test` from the repository root for the configured matrix, or `hatch run hatch-test.py3.11:pytest tests/test_buffer.py`
-  for a focused module run when that environment exists. Run `hatch run ruff check src/firebird/base`
+  for a focused module run when that environment exists. Run `hatch fmt --check --linter src/firebird/base`
   for production code and `git diff --check` before finishing.
 - Published user documentation is in `docs/docs/`, configured by `docs/zensical.toml`;
   `hatch run doc:build` builds it. Command `hatch run doc:docset` generates Dash/Zeal docset

@@ -19,7 +19,7 @@ files are the development reference; `docs/docs/` contains published user docume
   or `tests/base_test_pb2.*`. Update the corresponding `.proto` source and regenerate the artifacts
   if the schema changes.
 - Run focused tests first, then `hatch test` for the configured Python matrix when available.
-  Run `hatch run ruff check src/firebird/base` and `git diff --check` for code changes.
+  Run `hatch fmt --check --linter src/firebird/base` and `git diff --check` for code changes.
   Report any unavailable environment or pre-existing failure separately.
 - Follow `pyproject.toml` for Python support, dependency versions, Ruff settings, and Hatch
   environments. Preserve the existing module style and license headers.
@@ -36,3 +36,33 @@ files are the development reference; `docs/docs/` contains published user docume
 - [trace](development/trace.md)
 - [protobuf](development/protobuf.md)
 - [signal](development/signal.md)
+
+<!-- dev-workflow:begin -->
+## Development workflow
+
+Follow `development/workflow.md` once the Owner approves it. The optional shared
+`$dev-workflow` skill supplies procedures, not authority; follow project rules
+without it if unavailable. If project instructions
+conflict, stop the affected work and ask the Owner.
+
+- Use `development/backlog.md` and `development/backlog_archive.md` as the target
+  registers. Use the host-side `python tools/backlog.py` (Python 3.11+) or the
+  configured Hatch alias for queries and validation. Record authorized transitions
+  through confirmed updates, not bypasses.
+- Work only on explicitly authorized scope. Specification approval, execution,
+  independent acceptance, staging/commit and release are separate decisions.
+- Leave work unstaged and uncommitted unless explicitly authorized. Review actual
+  changes independently; do not fix issues in a review-only task. Report exact
+  verification commands, results, tested source state and limitations.
+- Keep approved contracts and historical evidence intact. Reconciliation Check
+  does not authorize Apply. Prefer proportionate implementation and tests.
+- Follow project-specific verification, environment and confidentiality rules.
+- Create only allowlisted files directly in `development/`; classify other
+  artifacts into the adopted subdirectories. Keep temporary work in local
+  `development/scratchpad/`. Review retention
+  at handoff and target closure; archive/delete only a reviewed, Owner-authorized
+  scope. Preserve enduring decisions and references.
+- Use `resume`, `doctor`, `next`, `release-review`, `retrospective` and
+  `retention-review` as advisory operations. Upgrade and retention apply require
+  separately authorized migration or exact actions.
+<!-- dev-workflow:end -->

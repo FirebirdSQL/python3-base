@@ -148,3 +148,11 @@ exclude_lines = [
   "if __name__ == .__main__.:",
   "if TYPE_CHECKING:",
 ]
+
+[tool.hatch.envs.workflow]
+detached = true
+installer = "uv"
+python = "3.14"
+
+[tool.hatch.envs.workflow.scripts]
+backlog = "python tools/backlog.py {args}"
