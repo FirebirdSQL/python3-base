@@ -26,7 +26,7 @@ Git, the actual worktree, code, tests and installed behavior supply implementati
 - `development/features/` and `development/tasks/` hold bounded specifications, decisions, exclusions, acceptance criteria and final acceptance summaries. Use one Markdown list item per header field. Follow the filename and specification path rules in `backlog.md`.
 - `development/archive/features/` and `development/archive/tasks/` retain accepted specifications only after explicitly authorized archival. Backlog archival is independent.
 - Architecture documents, roadmap, release plans and current-state inventories are established as needed; do not assume they exist. Release plans reference backlog IDs rather than duplicating mutable metadata.
-- `development/research/` holds revision-scoped research and complexity reviews. Record unresolved obligations in the relevant specification or backlog rather than introducing duplicate registers prematurely.
+- `development/research/` holds revision-scoped research and complexity reviews with lasting value; use `development/scratchpad/` for release-scoped or otherwise temporary investigations. Record unresolved obligations in the relevant specification or backlog rather than introducing duplicate registers prematurely.
 - `AGENTS.md` defines enforceable agent and environment constraints; this document defines workflow gates. The optional shared `$dev-workflow` skill provides procedures, not authority; contributors can follow these rules without it.
 
 ## 4. State model
@@ -107,7 +107,7 @@ Parallel research, planning and independent changes are permitted with clear own
 
 Use `$dev-workflow architecture`, `check`, `apply`, `complexity` and `acceptance` as applicable. Architecture Check and Reconciliation Check are separate read-only judgments: compare implementation against approved contracts, and assess current-state documents and active assumptions against actual facts. Material changes to responsibilities, boundaries or public contracts require Owner approval. Update authorized current-state documentation when significant recorded facts change; do not rewrite approved contracts or historical evidence to match HEAD. Reconciliation Apply requires separate authorization and identified reviewed paths; stop on conflicts. Where architecture is not yet established, report missing authority rather than inventing it.
 
-Periodic complexity reviews are advisory, not mandatory per increment. Retain revision-scoped reports in `development/research/`; establish an initial methodological baseline when requested before claiming cumulative comparison. Assess production/test growth, module fragmentation, representative implementation paths, coupling, duplication and maintenance costs proportionately. Keep application code, tests, contracts, specifications and backlog untouched during a complexity review. Corrective implementation requires separate authorization. Retire temporary documents only with Owner authorization after preserving lasting decisions and checking references.
+Periodic complexity reviews are advisory, not mandatory per increment. Retain revision-scoped reports with lasting value in `development/research/`; use `development/scratchpad/` for temporary reviews. Establish an initial methodological baseline when requested before claiming cumulative comparison. Assess production/test growth, module fragmentation, representative implementation paths, coupling, duplication and maintenance costs proportionately. Keep application code, tests, contracts, specifications and backlog untouched during a complexity review. Corrective implementation requires separate authorization. Retire temporary documents only with Owner authorization after preserving lasting decisions and checking references.
 
 ## 10. Development artifacts and retention
 
@@ -124,11 +124,11 @@ explicit Owner-approved project exception; do not create ad hoc root artifacts.
 Use `architecture/` for enduring contracts, `features/` and `tasks/` for
 specifications, `research/` for retained investigations/audits, `releases/`
 for release plans/records, `evidence/` for lasting verification and acceptance
-evidence, and `scratchpad/` for ephemeral work (group by target/topic).
-Retain inactive but useful material under `archive/<category>/`. Existing
-nonconforming files require review, not automatic cleanup. Scratchpad defaults
-to local ignored work; promote
-material that requires durable/shared retention. Project confidentiality rules
+evidence, and `scratchpad/` for shared temporary work (group by target/topic
+or release). Retain inactive but useful material under `archive/<category>/`.
+Existing nonconforming files require review, not automatic cleanup. Scratchpad
+contents are Git-ignored by default; temporary sharing does not require
+committing them. Promote only enduring decisions and evidence. Project confidentiality rules
 apply to all locations. In a public project review intended disclosure of artifacts
 before staging: never include private business, environment, customer or personal data.
 
@@ -138,6 +138,8 @@ need a purpose/target and review trigger; durable evidence needs a revision
 baseline, scope, provenance and relevant limitations. Do not introduce duplicate
 tracking registers. Review temporary artifacts at increment handoff and
 target acceptance/cancellation/supersession, release and periodic retrospective.
+Release review includes release-scoped scratchpad and proposes disposition
+of material no longer needed.
 Classify Keep active, Consolidate/promote, Archive, Delete candidate or Defer
 with reason and review condition. No fixed TTL or implicit cleanup authority.
 

@@ -58,9 +58,9 @@ conflict, stop the affected work and ask the Owner.
   does not authorize Apply. Prefer proportionate implementation and tests.
 - Follow project-specific verification, environment and confidentiality rules.
 - Create only allowlisted files directly in `development/`; classify other
-  artifacts into the adopted subdirectories. Keep temporary work in local
-  `development/scratchpad/`. Review retention
-  at handoff and target closure; archive/delete only a reviewed, Owner-authorized
+  artifacts into the adopted subdirectories. Keep shared temporary work in
+  Git-ignored `development/scratchpad/`, grouped by target/topic or release.
+  Review retention at handoff, target closure and release review; archive/delete only a reviewed, Owner-authorized
   scope. Preserve enduring decisions and references.
 - Use `resume`, `doctor`, `next`, `release-review`, `retrospective` and
   `retention-review` as advisory operations. Upgrade and retention apply require
