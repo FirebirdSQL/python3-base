@@ -66,7 +66,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from operator import attrgetter
-from typing import Any, TypeAlias, TypeVar, cast
+from typing import Any, Self, SupportsIndex, TypeAlias, TypeVar, cast
 
 from .types import UNDEFINED, Distinct, Error, Sentinel
 
@@ -274,6 +274,8 @@ class DataList(list[Item], BaseObjectCollection):
             super().__init__(items)
         else:
             super().__init__()
+        if type_spec is not UNDEFINED and any(not isinstance(item, type_spec) for item in self):
+            raise ValueError("Value is not an instance of allowed class")
         if type_spec is not UNDEFINED and key_expr is None:
             all_distinct = True
             if isinstance(type_spec, tuple):
@@ -295,10 +297,15 @@ class DataList(list[Item], BaseObjectCollection):
     def __updchk(self) -> None:
         if self.__frozen:
             raise TypeError("Cannot modify frozen DataList")
+    def __rebuild_map(self) -> None:
+        if self.__frozen and self.__key_expr:
+            fce = make_lambda(self.__key_expr)
+            self.__map = {key: index for index, key in enumerate(fce(item) for item in self)}
     def __setitem__(self, index: int | slice, value: Item | Iterable[Item]) -> None:
         # Set `item[index] = value`. Performs type check and frozen check.
         self.__updchk()
         if isinstance(index, slice):
+            value = list(value)
             for val in value:
                 self.__valchk(val)
         else:
@@ -308,6 +315,12 @@ class DataList(list[Item], BaseObjectCollection):
         # Delete `item[index]`. Performs frozen check.
         self.__updchk()
         super().__delitem__(index)
+    def __iadd__(self, iterable: Iterable[Item], /) -> Self:
+        self.extend(iterable)
+        return self
+    def __imul__(self, count: SupportsIndex, /) -> Self:
+        self.__updchk()
+        return super().__imul__(count)
     def __contains__(self, o) -> bool:
         # Return key in self. Optimized for frozen lists with a `key_expr`.
         # If the list is frozen and has a `key_expr`, uses an internal map for
@@ -347,6 +360,15 @@ class DataList(list[Item], BaseObjectCollection):
         self.__updchk()
         self.__valchk(item)
         super().append(item)
+    def pop(self, index: SupportsIndex=-1, /) -> Item:
+        """Remove and return the item at index (default last).
+
+        Raises:
+            IndexError: When the index is out of range.
+            TypeError: When the list is frozen.
+        """
+        self.__updchk()
+        return super().pop(index)
     def extend(self, iterable: Iterable[Item]) -> None:
         """Extend the list by appending all the items in the given iterable.
 
@@ -354,7 +376,8 @@ class DataList(list[Item], BaseObjectCollection):
             TypeError: When any `item` in `iterable` is not an instance of the allowed
                        `type_spec`, or if the list is frozen.
         """
-        for item in iterable:
+        self.__updchk()
+        for item in list(self) if iterable is self else iterable:
             self.append(item)
     def sort(self, attrs: list[str] | tuple[str, ...] | None=None,
              expr: ItemExpr | None=None, *, reverse: bool=False) -> None:
@@ -378,13 +401,22 @@ class DataList(list[Item], BaseObjectCollection):
         """
         assert attrs is None or isinstance(attrs, list | tuple) # noqa: S101
         if attrs:
-            super().sort(key=attrgetter(*attrs), reverse=reverse)
+            key = attrgetter(*attrs)
         elif expr:
-            super().sort(key=expr if callable(expr) else make_lambda(expr), reverse=reverse)
+            key = expr if callable(expr) else make_lambda(expr)
         elif self.__key_expr:
-            super().sort(key=make_lambda(self.__key_expr), reverse=reverse)
+            key = make_lambda(self.__key_expr)
         else:
-            super().sort(reverse=reverse)
+            key = None
+        try:
+            super().sort(key=key, reverse=reverse)
+        finally:
+            # A comparison failure may leave the list partially reordered.
+            self.__rebuild_map()
+    def reverse(self) -> None:
+        """Reverse items in-place, including in a frozen list."""
+        super().reverse()
+        self.__rebuild_map()
     def clear(self) -> None:
         """Remove all items from the list.
 
@@ -399,13 +431,11 @@ class DataList(list[Item], BaseObjectCollection):
         Freezing list makes internal map from `key_expr` to item index that significantly
         speeds up retrieval by key using the `get()` method.
 
-        It's not possible to `add`, `delete` or `change` items in frozen list, but `sort`
-        is allowed.
+        It's not possible to `add`, `delete` or `change` items in frozen list, but
+        `sort` and `reverse` are allowed. Item keys must remain stable while indexed.
         """
         self.__frozen = True
-        if self.__key_expr:
-            fce = make_lambda(self.__key_expr)
-            self.__map = {key: index for index, key in enumerate(fce(item) for item in self)}
+        self.__rebuild_map()
     def split(self, expr: FilterExpr, *, frozen: bool=False) -> tuple[DataList, DataList]:
         """Return two new `DataList` instances, first with items for which `expr` is
         evaluated as True and second for `expr` evaluated as False.
@@ -462,6 +492,9 @@ class DataList(list[Item], BaseObjectCollection):
 
         Uses very fast method to look up value of default key expression in `frozen` list,
         otherwise it uses slower list traversal.
+
+        For duplicate keys, returns the first matching item in a mutable list
+        and the last matching item in a frozen list, in current list order.
 
         Arguments:
             key:     Searched value.

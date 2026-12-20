@@ -39,6 +39,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import GeneratorType
+from weakref import proxy
 
 import pytest
 
@@ -199,6 +200,25 @@ def test_datalist_create_all_args(data_items):
     assert l.type_spec == Item
     assert l.key_expr == KEY_ITEM
 
+@pytest.mark.parametrize("frozen", [False, True])
+def test_datalist_constructor_rejects_invalid_items(frozen):
+    with pytest.raises(ValueError, match="Value is not an instance of allowed class"):
+        DataList((item for item in [1, "wrong"]), int, frozen=frozen)
+
+def test_datalist_constructor_accepts_subclasses_and_weak_proxies():
+    class DerivedItem(Item):
+        pass
+
+    derived = DerivedItem(1, "derived")
+    other = Item(2, "other")
+    weak_item = proxy(other)
+    items = DataList((item for item in [weak_item, derived]), Item, frozen=True)
+    assert items.get(1) is derived
+    assert items.get(2) is weak_item
+    items.sort()
+    assert items.get(2) is weak_item
+    assert items.get(1) is derived
+
 # --- DataList Modification Tests ---
 
 def test_datalist_insert(data_items):
@@ -285,6 +305,59 @@ def test_datalist_extend_frozen(data_items):
     l.freeze()
     with pytest.raises(TypeError, match="Cannot modify frozen DataList"):
         l.extend(data_items)
+
+@pytest.mark.parametrize("in_place", [False, True])
+def test_datalist_self_extension(in_place):
+    class BoundedDataList(DataList):
+        def append(self, item):
+            # Bound a regression that otherwise never terminates.
+            assert len(self) < 4
+            super().append(item)
+
+    items = BoundedDataList([1, 2], int)
+    original = items
+    if in_place:
+        items += items
+    else:
+        assert items.extend(items) is None
+    assert items is original
+    assert items == [1, 2, 1, 2]
+
+def test_datalist_inherited_mutations():
+    items = DataList([1, 2], int)
+    original = items
+    assert items.pop() == 2
+    items += iter([3, 4])
+    assert items is original
+    with pytest.raises(TypeError, match="Value is not an instance of allowed class"):
+        items += iter([5, "wrong"])
+    assert items == [1, 3, 4, 5]
+    items *= 2
+    assert items is original
+    assert items == [1, 3, 4, 5, 1, 3, 4, 5]
+    assert items.pop(0) == 1
+    items *= 0
+    assert items == []
+    with pytest.raises(IndexError):
+        items.pop()
+
+@pytest.mark.parametrize("operation", [
+    lambda items: items.pop(),
+    lambda items: items.__iadd__([4]),
+    lambda items: items.__iadd__([]),
+    lambda items: items.__imul__(0),
+    lambda items: items.__imul__(1),
+    lambda items: items.__imul__(2),
+    lambda items: items.extend([]),
+])
+@pytest.mark.parametrize("key_expr", [None, "item"])
+def test_datalist_frozen_inherited_mutations(operation, key_expr):
+    items = DataList([3, 1, 2], int, key_expr, frozen=True)
+    with pytest.raises(TypeError, match="Cannot modify frozen DataList"):
+        operation(items)
+    assert items == [3, 1, 2]
+    if key_expr:
+        assert all(items.get(value) == value for value in items)
 
 def test_datalist_list_access(data_items):
     """Tests accessing items by index (__getitem__)."""
@@ -391,6 +464,23 @@ def test_datalist_slice_set_with_typespec(data_items, data_desc):
     with pytest.raises(TypeError, match="Value is not an instance of allowed class"):
         l[5:6] = [data_desc[0]]
 
+@pytest.mark.parametrize("type_spec", [UNDEFINED, int])
+def test_datalist_slice_set_iterator(type_spec):
+    items = DataList([1, 2, 3], type_spec)
+    items[1:] = iter([4, 5, 6])
+    assert items == [1, 4, 5, 6]
+    items[::2] = (value for value in [7, 8])
+    assert items == [7, 4, 8, 6]
+    with pytest.raises(ValueError):
+        items[::2] = iter([9])
+    assert items == [7, 4, 8, 6]
+
+def test_datalist_slice_iterator_type_error_preserves_items():
+    items = DataList([1, 2, 3], int)
+    with pytest.raises(TypeError, match="Value is not an instance of allowed class"):
+        items[:] = iter([4, "wrong"])
+    assert items == [1, 2, 3]
+
 def test_datalist_slice_set_frozen(data_items):
     """Tests that setting a slice raises TypeError on a frozen list."""
     l = DataList(data_items)
@@ -457,6 +547,76 @@ def test_datalist_reverse(data_items):
     l = DataList(data_items)
     l.reverse()
     assert l == revers
+
+def test_datalist_frozen_schema_collection_reordering():
+    # Mirror firebird-lib Schema's typed generator, frozen partitions and
+    # documented sort by name, without depending on firebird-lib in this suite.
+    @dataclass
+    class Table:
+        name: str
+        system: bool = False
+
+    z, a, system = Table("Z"), Table("A"), Table("SYS", True)
+    tables = DataList((table for table in (z, system, a)), Table, "item.name", frozen=True)
+    system_tables, user_tables = tables.split(lambda table: table.system, frozen=True)
+    assert list(user_tables) == [z, a]
+    assert system_tables.get("SYS") is system
+    for sort in (lambda: user_tables.sort(attrs=["name"]),
+                 lambda: user_tables.sort(expr="item.name", reverse=True),
+                 lambda: user_tables.sort(expr=lambda table: table.name),
+                 lambda: user_tables.reverse(),
+                 lambda: user_tables.sort()):
+        assert sort() is None
+        assert user_tables.frozen
+        for table in user_tables:
+            assert user_tables.get(table.name) is table
+            assert table in user_tables
+        assert user_tables.get("SYS") is None
+        assert tables.get("A") is a
+        assert tables.get("Z") is z
+        assert list(tables) == [z, system, a]
+    assert list(user_tables) == [a, z]
+
+def test_datalist_frozen_sort_failure_keeps_lookup_consistent():
+    class SortKey:
+        def __init__(self, value):
+            self.value = value
+        def __lt__(self, other):
+            if self.value == 4:
+                raise RuntimeError("comparison failed")
+            return self.value < other.value
+
+    items = DataList([3, 1, 2, 4, 0], int, "item", frozen=True)
+    with pytest.raises(RuntimeError, match="comparison failed"):
+        items.sort(expr=SortKey)
+    assert sorted(items) == [0, 1, 2, 3, 4]
+    assert all(items.get(value) == value for value in items)
+    assert items.frozen
+    items.reverse()
+    assert all(items.get(value) == value for value in items)
+    items.sort()
+    assert items == [0, 1, 2, 3, 4]
+    assert all(items.get(value) == value for value in items)
+
+def test_datalist_frozen_duplicate_keys_follow_order():
+    first, last = Item(1, "A"), Item(1, "Z")
+    items = DataList([last, first], Item)
+    assert items.get(1) is last
+    items.freeze()
+    assert items.get(1) is first
+    items.sort(attrs=["name"])
+    assert items.get(1) is last
+    items.reverse()
+    assert items.get(1) is first
+    assert last in items
+
+def test_datalist_frozen_without_key_can_reorder():
+    items = DataList([3, 1, 2], int, frozen=True)
+    assert items.sort() is None
+    assert items == [1, 2, 3]
+    assert items.reverse() is None
+    assert items == [3, 2, 1]
+    assert items.frozen
 
 def test_datalist_clear(data_items):
     """Tests the clear method."""
