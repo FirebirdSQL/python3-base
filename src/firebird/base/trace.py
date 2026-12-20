@@ -55,7 +55,7 @@ from configparser import ConfigParser
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import IntFlag, auto
-from functools import partial, wraps
+from functools import wraps
 from inspect import Signature, isfunction, signature
 from time import monotonic
 from typing import Any
@@ -74,6 +74,7 @@ from firebird.base.config import (
 from firebird.base.logging import ContextLoggerAdapter, FStrMessage, LogLevel, get_logger
 from firebird.base.strconv import convert_from_str
 from firebird.base.types import DEFAULT, UNLIMITED, Distinct, Error, load
+
 
 class TraceFlag(IntFlag):
     """Flags controlling the behavior of the `traced` decorator and `TraceManager`.
@@ -163,11 +164,9 @@ class traced: # noqa: N801
     [firebird.base.logging][] context logger.
 
     Note:
-        The decorator is **only applied** if tracing is globally enabled via
-        the `FBASE_TRACE` environment variable or if `__debug__` is true
-        (i.e., Python is not run with -O). If disabled globally, the original
-        un-decorated function is returned. Runtime behavior (whether logs
-        are actually emitted) is further controlled by `TraceManager.flags`.
+        At decoration time, `FBASE_TRACE` controls whether a wrapper is installed.
+        When unset, it defaults to `__debug__`. If disabled, the original function
+        is returned. Installed wrappers check current flags on each call.
 
     Arguments:
         agent: Agent identifier for logging context (object or string).
@@ -182,14 +181,14 @@ class traced: # noqa: N801
         msg_failed: Format string for log message on exception. Available context includes
                     `_etime_` and `_exc_` (exception string). If `DEFAULT`, a standard
                     message is generated.
-        flags: `TraceFlag` values to override `TraceManager.flags` for this specific
-               decorator instance. Allows fine-grained control per traced callable.
+        flags: Local flags added to the current manager flags on each call.
+               Local `ACTIVE` enables tracing independently of the manager `ACTIVE` flag.
         level: `LogLevel` for trace messages.
         max_param_length: Max length for string representation of parameters/result
                           in logs. Longer values are truncated.
-        extra: Dictionary of extra data to add to the `LogRecord`.
-        callback: Optional callable `func(agent) -> bool`. If provided, it's called
-                  before logging to check if tracing is permitted for this specific call.
+        extra: Additional names for message interpolation only.
+        callback: Optional callable `func(agent) -> bool`. Receives the same agent
+                  as the logger and returns whether to trace this call.
         has_result: Boolean or `DEFAULT`. If True, include result in `msg_after`.
                     If `DEFAULT`, inferred from function's return type annotation
                     (considered True unless annotation is `None`).
@@ -212,14 +211,15 @@ class traced: # noqa: N801
         "Agent identification"
         self.topic: str = topic
         "Trace/audit logging topic"
+        self._manager = trace_manager
         self.flags: TraceFlag = flags
-        "Trace flags override"
+        "Local trace flags"
         self.level: LogLevel = level
         "Logging level for trace/audit messages"
         self.max_len: int | UNLIMITED = max_param_length
         "Max. length of parameters (longer will be trimmed)"
         self.extra: dict[str, Any] = extra
-        "Extra data for `LogRecord`"
+        "Additional names for message interpolation only"
         self.callback: Callable[[Any], bool] = self.__callback if callback is None else callback
         """Callback function that gets the agent identification as argument,
         and must return True/False indicating whether trace is allowed."""
@@ -261,16 +261,14 @@ class traced: # noqa: N801
             to flags (before/after/fail), measures execution time, and handles
             exceptions for logging purposes before re-raising them.
             """
-            # Combine global flags with decorator-specific overrides
-            flags = trace_manager.flags | self.flags
+            flags = self._manager.flags | self.flags
             # Check if ACTIVE flag is set AND at least one logging flag (BEFORE/AFTER/FAIL) is set
             if enabled := ((TraceFlag.ACTIVE in flags) and int(flags) > 1):
                 params = {}
                 bound = sig.bind_partial(*args, **kwargs)
-                # If it's not a bound method, look for 'self'
-                log = get_logger(bound.arguments.get('self', 'function') if self.agent is None
-                                 else self.agent, self.topic)
-                if enabled := (log.isEnabledFor(self.level) and self.callback(self.agent)):
+                agent = bound.arguments.get('self', 'function') if self.agent is None else self.agent
+                log = get_logger(agent, self.topic)
+                if enabled := (log.isEnabledFor(self.level) and self.callback(agent)):
                     if self.with_args:
                         bound.apply_defaults()
                         params.update(bound.arguments)
@@ -283,7 +281,6 @@ class traced: # noqa: N801
                         params.update(self.extra)
                     params['_fname_'] = fn.__name__
                     params['_result_'] = None
-                    #
                     if TraceFlag.BEFORE in flags:
                         self.log_before(log, params)
             result = None
@@ -319,7 +316,7 @@ class traced: # noqa: N801
             self.agent = getattr(fn, '__self__', None)
         sig = signature(fn)
         if self.has_result is DEFAULT:
-            self.has_result = sig.return_annotation != 'None'
+            self.has_result = sig.return_annotation is not None and sig.return_annotation != 'None'
         if self.msg_before is DEFAULT:
             self.set_before_msg(fn, sig)
         if self.msg_after is DEFAULT:
@@ -340,7 +337,7 @@ class BaseTraceConfig(Config):
         - msg_before: StrOption -> Trace/audit message logged before decorated function
         - msg_after: StrOption -> Trace/audit message logged after decorated function
         - msg_failed: StrOption -> Trace/audit message logged when decorated function raises an exception
-        - flags: FlagOption[TraceFlag] -> Trace flags override
+        - flags: FlagOption[TraceFlag] -> Trace flags for this section
         - level: EnumOption[LogLevel] -> Logging level for trace/audit messages
         - max_param_length: IntOption -> Max. length of parameters (longer will be trimmed)
         - has_result: BoolOption -> Indicator whether function has result value
@@ -359,7 +356,7 @@ class BaseTraceConfig(Config):
         self.msg_failed: StrOption = \
             StrOption('msg_failed', "Trace/audit message logged when decorated function raises an exception")
         self.flags: FlagOption = \
-            FlagOption('flags', TraceFlag, "Trace flags override")
+            FlagOption('flags', TraceFlag, "Trace flags for this section")
         self.level: EnumOption = \
             EnumOption('level', LogLevel, "Logging level for trace/audit messages")
         self.max_param_length: IntOption = \
@@ -395,7 +392,7 @@ class TracedClassConfig(BaseTraceConfig):
     Options:
         - source: StrOption -> Fully qualified class name [required]
         - methods: ListOption[str] -> Names of traced class methods
-        - special: ConfigListOption[TracedMethodConfig] -> Configuration sections with extended config of traced class methods
+        - special: ConfigListOption[TracedMethodConfig] -> Sections with method-specific settings
         - apply_to_descendants: BoolOption -> Configuration should be applied also to all registered descendant classes
     """
     def __init__(self, name: str):
@@ -446,7 +443,7 @@ class TraceManager:
         # Initialize flags based on environment variables (FBASE_TRACE_*) and __debug__
         # Active flag
         self.trace_active: bool = convert_from_str(bool, os.getenv('FBASE_TRACE', str(__debug__)))
-        "Active flag"
+        "Manager activation flag"
         # Specific logging flags
         if convert_from_str(bool, os.getenv('FBASE_TRACE_BEFORE', 'no')): # pragma: no cover
             self.set_flag(TraceFlag.BEFORE)
@@ -529,14 +526,20 @@ class TraceManager:
             return obj
         item: TracedItem
         for item in entry.traced:
-            setattr(obj, item.method, item.decorator(*item.args, **item.kwargs)(getattr(obj, item.method)))
+            decorator = item.decorator(*item.args, **item.kwargs)
+            if isinstance(decorator, traced):
+                decorator._manager = self
+            setattr(obj, item.method, decorator(getattr(obj, item.method)))
         return obj
     def load_config(self, config: ConfigParser, section: str='trace') -> None:
         """Load and apply trace configurations from a `ConfigParser` instance.
 
         Parses the specified `section` (and referenced sub-sections) using the
         `TraceConfig`, `TracedClassConfig`, and `TracedMethodConfig` structures.
-        Updates the `TraceManager`'s flags and trace specifications (`add_trace`).
+        Validates settings and resolves classes and methods before applying them.
+        Omitted global flags preserve the current flags. Explicit `NONE` clears them.
+        A method flag setting replaces the class setting. These local flags are
+        combined with current manager flags at call time.
 
         Arguments:
             config:  `ConfigParser` instance containing the trace configuration.
@@ -547,9 +550,12 @@ class TraceManager:
             not clear previous configurations unless the loaded configuration explicitly
             overwrites specific settings.
 
+            Class resolution may import modules. Registrations made during an import
+            participate in descendant selection for the current and later sections.
+            Import-time side effects persist even if a later reference fails.
+
         Raises:
-            Error: If configuration references a class that is not registered and
-                   `autoregister` is False, or if the class cannot be loaded via `load()`.
+            Error: If required settings are missing or class or method resolution fails.
             KeyError, ValueError: If the configuration file structure is invalid or
                                   contains invalid values according to the `Option` types.
         """
@@ -562,45 +568,56 @@ class TraceManager:
                     result[item] = value
             return result
 
-        def apply_on(cls):
-            if (items := cls_cfg.methods.value) is not None:
-                if (len(items) == 1) and (items[0] == '*'):
-                    items = [i for i in dir(cls) if not i.startswith('_') and isfunction(getattr(cls, i))]
-                for item in items:
-                    self.add_trace(cls, item, *[], **cls_kwargs)
-            if (items := cls_cfg.special.value) is not None:
-                for mcfg in items:
-                    method = mcfg.method.value
-                    kwargs = {}
-                    kwargs.update(cls_kwargs)
-                    kwargs.update(build_kwargs(mcfg))
-                    self.add_trace(cls, method, *[], **kwargs)
-        def with_name(name: str, obj: Any) -> bool:
-            return f'{obj.cls.__module__}.{obj.cls.__name__}' == name
-
-        cfg = TraceConfig('trace')
-        cfg.load_config(config, section)
-        self.flags = cfg.flags.value
+        cfg = TraceConfig(section)
+        cfg.load_config(config)
+        cfg.validate()
         global_kwargs = build_kwargs(cfg)
+        flags = global_kwargs.pop('flags', None)
+
+        # Preserve registration order while merging imports and pending registrations.
+        classes = dict.fromkeys(entry.cls for entry in self._traced)
+        new_classes = []
+        pending = []
         for cls_cfg in cfg.classes.value:
-            cls_name = cls_cfg.source.value
-            cls_kwargs = {}
-            cls_kwargs.update(global_kwargs)
-            cls_kwargs.update(build_kwargs(cls_cfg))
-            cls_desc: TracedClass
-            if (cls_desc := self._traced.find(partial(with_name, cls_name))) is None:
-                if cfg.autoregister.value:
-                    cls = load(':'.join(cls_name.rsplit('.', 1)))
-                    self.register(cls)
-                else:
-                    raise Error(f"Class '{cls_name}' is not registered for trace.")
-            else:
-                cls = cls_desc.cls
-            apply_on(cls)
+            name = cls_cfg.source.value
+            cls = next((c for c in classes if f'{c.__module__}.{c.__name__}' == name), None)
+            if cls is None:
+                if not cfg.autoregister.value:
+                    raise Error(f"Class '{name}' is not registered for trace.")
+                try:
+                    cls = load(':'.join(name.rsplit('.', 1)))
+                except (ImportError, AttributeError, ValueError) as exc:
+                    raise Error(f"Cannot load trace class '{name}'") from exc
+                if not isinstance(cls, type):
+                    raise Error(f"Trace source '{name}' is not a class")
+                # Importing the source can register a whole TracedMixin hierarchy.
+                classes.update((entry.cls, None) for entry in self._traced)
+                if cls not in classes:
+                    classes[cls] = None
+                    new_classes.append(cls)
+
+            cls_kwargs = global_kwargs | build_kwargs(cls_cfg)
+            targets = [cls]
             if cls_cfg.apply_to_descendants.value:
-                for cls_desc in self._traced.values():
-                    if (cls_desc.cls is not cls) and issubclass(cls_desc.cls, cls):
-                        apply_on(cls_desc.cls)
+                targets.extend(c for c in classes if c is not cls and issubclass(c, cls))
+            for target in targets:
+                methods = cls_cfg.methods.value or []
+                if methods == ['*']:
+                    methods = [m for m in dir(target) if not m.startswith('_') and isfunction(getattr(target, m))]
+                specs = dict.fromkeys(methods, cls_kwargs)
+                for special in cls_cfg.special.value:
+                    specs[special.method.value] = cls_kwargs | build_kwargs(special)
+                for method, kwargs in specs.items():
+                    if not callable(getattr(target, method, None)):
+                        raise Error(f"Invalid trace method '{target.__name__}.{method}'")
+                    pending.append((target, method, kwargs))
+
+        if flags is not None:
+            self.flags = flags
+        for cls in new_classes:
+            self.register(cls)
+        for cls, method, kwargs in pending:
+            self.add_trace(cls, method, **kwargs)
     def set_flag(self, flag: TraceFlag) -> None:
         """Set flag specified by `flag` mask.
         """
@@ -619,7 +636,7 @@ class TraceManager:
         self._flags = value if isinstance(value, TraceFlag) else TraceFlag(value)
     @property
     def trace_active(self) -> bool:
-        """True if trace is active.
+        """Whether the manager supplies `ACTIVE`. Local flags may also supply it.
         """
         return TraceFlag.ACTIVE in self._flags
     @trace_active.setter

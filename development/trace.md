@@ -14,3 +14,14 @@ share state. Trace definitions use `Registry`, and configuration may resolve nam
 `types.load()` and values through `strconv`. When changing wrapper behavior, verify return
 values, exceptions, signature-sensitive call paths, flags, message contents, and runtime
 configuration. Clear manager state between tests.
+
+Keep the decoration-time `FBASE_TRACE` check separate from runtime activation.
+Each wrapper reads its manager's current flags and adds the explicit local flags
+on each call. The top-level INI flags belong to the manager alone. A method
+setting replaces the corresponding class setting. Validate the configuration
+and resolve references before applying loader-requested registrations, flags and
+method settings. Merge classes registered during imports before selecting the
+current section's descendants. Earlier selections stay fixed. Arbitrary import
+side effects, including mixin registration, are outside this guarantee.
+Use the same effective agent for callback filtering and logging. Keep `extra`
+in the interpolation parameters only.

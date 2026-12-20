@@ -38,6 +38,8 @@
 from __future__ import annotations
 
 import os
+import sys
+from configparser import ConfigParser
 from logging import LogRecord, getLogger
 
 import pytest
@@ -46,7 +48,7 @@ from firebird.base.logging import LogLevel, get_agent_name, logging_manager
 from firebird.base.strconv import convert_from_str
 # Assuming trace.py is importable as below
 from firebird.base.trace import (
-    TracedItem, TracedClass, TracedMixin, TraceFlag, add_trace, trace_manager,
+    TracedItem, TracedClass, TracedMixin, TraceFlag, TraceManager, add_trace, trace_manager,
     traced, remove_trace, trace_object
 )
 # Assuming types.py is importable as below
@@ -132,13 +134,12 @@ def ensure_trace(monkeypatch):
         monkeypatch.delenv("FBASE_TRACE", raising=False)
 
     # Configure logging manager format
-    logging_manager.logger_fmt = ["trace_test"]
+    monkeypatch.setattr(logging_manager, "logger_fmt", ["trace_test"])
 
     # Reset TraceManager state
-    trace_manager.clear()
-    trace_manager.decorator = traced # Reset to default decorator
-    # trace_manager._traced.clear() # Done by clear()
-    # trace_manager._flags = TraceFlag.NONE # Reset below
+    monkeypatch.setattr(trace_manager, "_traced", type(trace_manager._traced)())
+    monkeypatch.setattr(trace_manager, "flags", trace_manager.flags)
+    monkeypatch.setattr(trace_manager, "decorator", traced)
     # Read flags from environment (consistent with manager init)
     trace_manager.trace_active = convert_from_str(bool, os.getenv("FBASE_TRACE", str(__debug__)))
     # Set flags based on env vars or defaults
@@ -381,7 +382,7 @@ def test_traced_extra_arg(caplog):
         d = traced(msg_before=">>> {_fname_} ({foo(kw)}, {foo(kw_only)})",
                    msg_after="<<< {_fname_}: {foo(_result_)}", extra={"foo": foo})
         d(ctx.traced_param_result)(1, 2, kw_only="bar")
-    # Verify 'foo' was called correctly within the f-string interpolation
+    assert all("foo" not in vars(record) for record in caplog.records)
     verify(caplog.records, ">>> traced_param_result (FooKW!, Foobar!)",
            "<<< traced_param_result: FooOK!")
 
@@ -487,8 +488,8 @@ def test_traced_level_arg(caplog):
     verify(caplog.records, LogLevel.WARNING)
 
 
-def test_traced_flags_override(caplog):
-    """Tests overriding TraceManager flags using the decorator's 'flags' argument."""
+def test_traced_additive_flags(caplog):
+    """Tests adding local flags to current manager flags."""
     def verify_log_counts(records: list[LogRecord], before: bool, after: bool, fail: bool):
         """Checks presence/absence of specific trace logs."""
         if not __debug__: pytest.skip("Trace inactive")
@@ -514,21 +515,8 @@ def test_traced_flags_override(caplog):
     with caplog.at_level(level="DEBUG"):
         with pytest.raises(Error):
             traced(flags=TraceFlag.FAIL)(ctx.traced_raises)()
-    # Expect func, FAIL logs (FAIL overrides manager's default FAIL?) -> No, flags are ORed.
-    # If manager has FAIL and decorator has FAIL, result still has FAIL.
-    # This test doesn't show override well. Let's try disabling.
     verify_log_counts(caplog.records, before=False, after=False, fail=True)
 
-    # Manager: BEFORE | AFTER | FAIL | ACTIVE
-    trace_manager.flags = TraceFlag.ACTIVE | TraceFlag.BEFORE | TraceFlag.AFTER | TraceFlag.FAIL
-
-    # Decorator forces *only* ACTIVE (disables others for this call)
-    # The OR logic means we cannot *disable* flags this way.
-    # The test 'test_forced' seems misnamed or the logic misunderstood previously.
-    # Let's test adding a flag instead.
-
-    # Manager: ACTIVE | FAIL
-    trace_manager.flags = TraceFlag.ACTIVE | TraceFlag.FAIL
     # Decorator adds BEFORE
     caplog.clear()
     with caplog.at_level(level="DEBUG"):
@@ -601,8 +589,6 @@ def test_decorated_class(caplog):
         assert rec.message.startswith(f"{outcome[1]} {func_name}")
         assert rec.message.endswith(f"{result}")
 
-    # Manager flags only control implicit tracing via TracedMixin/trace_object
-    # Direct @traced decorator uses its own defaults + checks env/__debug__
     assert trace_manager.flags == TraceFlag.ACTIVE | TraceFlag.FAIL
     ctx = DecoratedTraced("DecoratedAgent")
 
@@ -670,5 +656,302 @@ def test_manager_trace_object_strict(caplog):
         trace_object(instance, strict=True)
 
 
-# --- Config tests are missing ---
-# TODO: Add tests for TraceConfig classes and TraceManager.load_config
+def trace_ini(text):
+    parser = ConfigParser()
+    parser.read_string(text)
+    return parser
+
+
+def test_runtime_flags_on_configured_instance(caplog):
+    trace_manager.load_config(trace_ini(f"""
+[trace]
+flags = ACTIVE | BEFORE
+classes = sample
+[sample]
+source = {__name__}.Traced
+methods = traced_noparam_result, traced_raises
+"""))
+    obj = Traced()
+    caplog.set_level("DEBUG")
+
+    def events():
+        caplog.clear()
+        assert obj.traced_noparam_result() == "OK"
+        with pytest.raises(Error):
+            obj.traced_raises()
+        return [r.funcName for r in caplog.records if r.name == "trace_test"]
+
+    assert events() == ["log_before", "log_before"]
+    trace_manager.trace_active = False
+    assert events() == []
+    trace_manager.trace_active = True
+    trace_manager.clear_flag(TraceFlag.BEFORE)
+    trace_manager.set_flag(TraceFlag.AFTER | TraceFlag.FAIL)
+    assert events() == ["log_after", "log_failed"]
+    trace_manager.flags = TraceFlag.NONE
+    assert events() == []
+
+
+@pytest.mark.parametrize("setting,expected", [("", TraceFlag.FAIL), ("flags = NONE", TraceFlag.NONE)])
+def test_config_flag_precedence(setting, expected, caplog):
+    trace_manager.flags = TraceFlag.FAIL
+    trace_manager.load_config(trace_ini(f"""
+[trace]
+{setting}
+classes = sample
+topic = global
+[sample]
+source = {__name__}.Traced
+methods = *
+flags = ACTIVE | BEFORE
+topic = class
+special = after, inherit
+[after]
+method = traced_noparam_result
+flags = AFTER
+topic = method
+[inherit]
+method = traced_long_result
+flags = NONE
+"""))
+    assert trace_manager.flags == expected
+    obj = Traced()
+    caplog.set_level("DEBUG")
+    obj.traced_noparam_noresult()
+    obj.traced_noparam_result()
+    obj.traced_long_result()
+    assert [r.topic for r in caplog.records if r.name == "trace_test"] == ["class"]
+    trace_manager.flags = TraceFlag.ACTIVE | TraceFlag.BEFORE
+    caplog.clear()
+    obj.traced_noparam_result()
+    obj.traced_long_result()
+    assert [(r.funcName, r.topic) for r in caplog.records if r.name == "trace_test"] == [
+        ("log_before", "method"), ("log_after", "method"), ("log_before", "class")]
+
+
+@pytest.mark.parametrize("bad", [
+    "methods = method_a",
+    "source = missing_package.Bad",
+    f"source = {__name__}.UnregisteredTraced\nmethods = missing",
+    f"source = {__name__}.UnregisteredTraced\nspecial = details\n[details]\ntopic = log",
+    f"source = {__name__}.UnregisteredTraced\nspecial = details\n[details]\nmethod = missing",
+    f"source = {__name__}.trace_ini",
+])
+def test_invalid_config_keeps_previous_state(bad):
+    manager = TraceManager()
+    manager.flags = TraceFlag.FAIL
+    manager.register(Traced)
+    manager.add_trace(Traced, "traced_long_result", topic="existing")
+    with pytest.raises(Error):
+        manager.load_config(trace_ini(f"""
+[trace]
+flags = ACTIVE | BEFORE
+classes = existing, new, bad
+[existing]
+source = {__name__}.Traced
+methods = traced_long_result
+[new]
+source = {__name__}.UnregisteredTraced
+methods = method_a
+[bad]
+{bad}
+"""))
+    assert manager.flags == TraceFlag.FAIL
+    assert not manager.is_registered(UnregisteredTraced)
+    assert manager._traced[Traced].traced["traced_long_result"].kwargs == {"topic": "existing"}
+
+
+def test_autoregistration_and_descendants(caplog):
+    class Child(UnregisteredTraced):
+        pass
+
+    manager = TraceManager()
+    manager.register(Child)
+    manager.load_config(trace_ini(f"""
+[trace]
+flags = ACTIVE | BEFORE
+classes = sample
+[sample]
+source = {__name__}.UnregisteredTraced
+methods = method_a
+"""))
+    assert manager.is_registered(UnregisteredTraced)
+    trace_manager.flags = TraceFlag.NONE
+    obj = manager.trace_object(Child())
+    caplog.set_level("DEBUG")
+    obj.method_a()
+    manager.trace_active = False
+    obj.method_a()
+    assert [r.funcName for r in caplog.records if r.name == "trace_test"] == ["log_before"]
+
+
+@pytest.fixture
+def importable_trace_classes(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(tmp_path))
+    (tmp_path / "_trace_family.py").write_text("""
+from firebird.base.trace import TracedMixin
+
+class Parent(TracedMixin):
+    def work(self):
+        return 42
+
+class Child(Parent):
+    pass
+""")
+    (tmp_path / "_trace_later.py").write_text("""
+from _trace_family import Parent
+
+class Later(Parent):
+    def other(self):
+        pass
+""")
+    assert "_trace_family" not in sys.modules
+    assert "_trace_later" not in sys.modules
+    try:
+        yield
+    finally:
+        sys.modules.pop("_trace_later", None)
+        sys.modules.pop("_trace_family", None)
+
+
+@pytest.mark.usefixtures("importable_trace_classes")
+@pytest.mark.parametrize("descendants", [True, False])
+def test_first_import_descendants_in_section_order(descendants, caplog):
+    trace_manager.load_config(trace_ini(f"""
+[trace]
+flags = ACTIVE | BEFORE
+autoregister = yes
+classes = family, later
+[family]
+source = _trace_family.Parent
+methods = work
+apply_to_descendants = {descendants}
+topic = family
+[later]
+source = _trace_later.Later
+methods = other
+topic = later
+"""))
+    family = sys.modules["_trace_family"]
+    assert trace_manager.is_registered(family.Child)
+    parent = family.Parent()
+    child = family.Child()
+    later = sys.modules["_trace_later"].Later()
+    caplog.set_level("DEBUG")
+    assert parent.work() == 42
+    assert [r.topic for r in caplog.records] == ["family"]
+    caplog.clear()
+    assert child.work() == 42
+    assert [r.topic for r in caplog.records] == (["family"] if descendants else [])
+    caplog.clear()
+    assert later.work() == 42
+    later.other()
+    assert [r.topic for r in caplog.records] == ["later"]
+    trace_manager.trace_active = False
+    caplog.clear()
+    parent.work()
+    child.work()
+    assert not caplog.records
+
+
+@pytest.mark.usefixtures("importable_trace_classes")
+def test_failed_load_keeps_import_registrations_only(caplog):
+    trace_manager.flags = TraceFlag.ACTIVE | TraceFlag.BEFORE
+    with pytest.raises(Error, match="missing"):
+        trace_manager.load_config(trace_ini("""
+[trace]
+flags = NONE
+classes = family, invalid
+[family]
+source = _trace_family.Parent
+methods = work
+[invalid]
+source = _trace_family.Child
+methods = missing
+"""))
+    family = sys.modules["_trace_family"]
+    assert trace_manager.flags == TraceFlag.ACTIVE | TraceFlag.BEFORE
+    caplog.set_level("DEBUG")
+    for cls in (family.Parent, family.Child):
+        assert trace_manager.is_registered(cls)
+        assert cls().work() == 42
+    assert not caplog.records
+
+
+def test_callback_effective_agent(caplog):
+    agents = []
+
+    def allow(agent):
+        agents.append(agent)
+        return True
+
+    class Example:
+        @traced(callback=allow, with_args=False)
+        def method(self):
+            pass
+
+        def plain(self):
+            pass
+
+    def function():
+        pass
+
+    trace_manager.flags = TraceFlag.ACTIVE | TraceFlag.BEFORE
+    caplog.set_level("DEBUG")
+    obj = Example()
+    other = Example()
+    obj.method()
+    other.method()
+    traced(callback=allow)(obj.plain)()
+    traced(callback=allow)(function)()
+    traced(callback=allow, agent="explicit")(obj.plain)()
+    assert agents == [obj, other, obj, "function", "explicit"]
+    assert [r.agent for r in caplog.records] == [get_agent_name(a) for a in agents]
+    traced(callback=lambda agent: False)(function)()
+    assert len(caplog.records) == 5
+
+
+@pytest.mark.parametrize("annotation", [None, "None"])
+def test_none_return_annotation(annotation, caplog):
+    def function():
+        pass
+
+    function.__annotations__["return"] = annotation
+    trace_manager.flags = TraceFlag.ACTIVE | TraceFlag.AFTER
+    caplog.set_level("DEBUG")
+    traced()(function)()
+    traced(has_result=True)(function)()
+    assert "Result:" not in caplog.records[0].message
+    assert "Result: None" in caplog.records[1].message
+
+
+def test_local_activation_and_decoration_gate(monkeypatch, caplog):
+    def function():
+        return 42
+
+    trace_manager.flags = TraceFlag.NONE
+    flags = TraceFlag.ACTIVE | TraceFlag.BEFORE
+    wrapped = traced(flags=flags)(function)
+    monkeypatch.setenv("FBASE_TRACE", "off")
+    assert traced(flags=flags)(function) is function
+    caplog.set_level("DEBUG")
+    assert wrapped() == 42
+    assert [r.funcName for r in caplog.records] == ["log_before"]
+
+
+@pytest.mark.parametrize("settings", ["", "classes = absent", "flags = unknown",
+                                     "autoregister = no\nclasses = sample"])
+def test_invalid_root_preserves_manager_flags(settings):
+    manager = TraceManager()
+    manager.flags = TraceFlag.AFTER
+    parser = trace_ini(f"""
+[custom]
+{settings}
+[sample]
+source = {__name__}.UnregisteredTraced
+methods = method_a
+""")
+    with pytest.raises(Error):
+        manager.load_config(parser, section="custom")
+    assert manager.flags == TraceFlag.AFTER
+    assert not manager.is_registered(UnregisteredTraced)

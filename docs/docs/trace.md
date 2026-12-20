@@ -361,6 +361,45 @@ settings. A `special` entry names another section with a `method` and its own se
 as `[trace_ChannelManager]` does for `[trace_defer]`. Sections that are not referenced
 by `classes` or `special` are ignored.
 
+### Runtime flags and local settings
+
+`FBASE_TRACE` controls whether a wrapper is installed at decoration time. It
+defaults to `__debug__`. Once installed, the wrapper combines the manager's
+current flags with its local flags on every call. Logging requires `ACTIVE`
+and an event flag such as `BEFORE`.
+
+The main section's `flags` sets the manager flags. Omitting it keeps the
+current flags, and `flags = NONE` clears them. For example, with only
+`ACTIVE | BEFORE` in the main section, setting `trace_manager.trace_active = False`
+stops tracing on existing instances. Setting it back to `True` resumes tracing.
+
+Class flags supply the local settings for that class. A special method section
+can replace those flags, including with `NONE` to use only manager flags.
+An explicit local `ACTIVE` lets the method trace even when the manager's
+`ACTIVE` flag is off. Changes to class and method settings apply when wrapping
+instances. The loader checks required options and resolves class and method
+references before applying the configuration.
+
+Class sections are processed in order. With `apply_to_descendants = yes`,
+the selection includes descendants registered while importing the source
+class, including subclasses of `TracedMixin`. Classes first registered by a
+later section do not receive earlier settings. If resolution fails, the loader
+leaves its pending flags and method settings unapplied. Python imports can
+still have side effects, including class registrations, which persist after
+the failure.
+
+### Callbacks and message templates
+
+The callback receives the agent used for logging. By default this is the
+instance for a bound method or a decorated method with a `self` parameter,
+and `'function'` for a free function. An explicit agent takes precedence.
+Returning false suppresses tracing for that call.
+
+`extra` supplies names for message interpolation only. These names do not
+become log record attributes. The default success message omits the result
+for both evaluated and deferred `-> None` annotations. Set `has_result`
+explicitly to override inference.
+
 ## Enums & Flags
 
 ::: firebird.base.trace.TraceFlag
