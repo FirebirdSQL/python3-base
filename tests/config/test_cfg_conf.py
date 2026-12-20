@@ -623,3 +623,61 @@ def test_config_list_option_required(conf: ConfigParser):
     cfg.load_config(conf, PRESENT_S)
     assert len(cfg.opt_cfgs.value) > 0
     cfg.validate()
+
+
+@pytest.mark.parametrize("plain", [False, True])
+def test_incomplete_ini_template(plain):
+    root = config.Config("root")
+    root.db = config.ConfigOption("db", DbConfig(""), "Database", required=True)
+    root.extra = DbConfig("", optional=True)
+    with pytest.raises(Error, match="required option 'db'"):
+        root.validate()
+    text = root.get_config(plain=plain)
+    parser = ConfigParser()
+    parser.read_string(text)
+    assert parser.sections() == ["root"]
+    assert parser["root"]["db"] == ""
+    assert ("; REQUIRED option." in text) is not plain
+    root.db.set_as_str("primary")
+    parser = ConfigParser()
+    text = root.get_config(plain=plain)
+    parser.read_string(text)
+    assert parser.sections() == ["root", "primary"]
+    assert ";database = <UNDEFINED>" in text
+
+
+def test_unnamed_direct_section():
+    root = config.Config("root")
+    root.db = DbConfig("")
+    root.db.database.value = "example"
+    with pytest.raises(ValueError, match="unnamed"):
+        root.get_config()
+    assert root.db.database.value == "example"
+
+
+@pytest.mark.parametrize("optional", [False, True])
+def test_unnamed_list_item(optional):
+    root = config.Config("root")
+    root.dbs = config.ConfigListOption("dbs", DbConfig, "Databases")
+    child = DbConfig("", optional=optional)
+    child.database.value = "example"
+    root.dbs.value = [DbConfig("main"), child]
+    with pytest.raises(ValueError, match="dbs"):
+        root.get_config(plain=True)
+    assert root.dbs.value[1].database.value == "example"
+
+
+def test_plain_template_and_selected_persistence(monkeypatch):
+    marker = "synthetic-default"
+    monkeypatch.setenv("TEST_TOKEN", marker)
+    parser = ConfigParser(interpolation=config.EnvExtendedInterpolation())
+    parser.read_string("[service]\ntoken = ${env:TEST_TOKEN}")
+    service = config.Config("service")
+    service.token = config.StrOption("token", "Token", default=parser["service"]["token"])
+    service.host = config.StrOption("host", "Host")
+    service.host.value = "example"
+    assert f";token = {marker}" in service.get_config(plain=True)
+    for token in (marker, "explicit"):
+        service.token.value = token
+        text = "".join(opt.get_config(plain=True) for opt in service.options if opt.name == "host")
+        assert text == "host = example\n"

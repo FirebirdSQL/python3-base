@@ -599,11 +599,8 @@ class MIME(str):
             raise ValueError("MIME type specification must be 'type/subtype[;param=value;...]'")
         if mime_type[:i] not in cls.MIME_TYPES:
             raise ValueError(f"MIME type '{mime_type[:i]}' not supported")
-        if [i for i in dfm if '=' not in i]:
+        if any('=' not in param for param in dfm):
             raise ValueError("Wrong specification of MIME type parameters")
-        # Check parameters format
-        if any('=' not in p for p in dfm if p.strip()): # Check non-empty params
-            raise ValueError("Wrong specification of MIME type parameters (should be key=value)")
         obj = str.__new__(cls, value)
         # Store indices after validation and potential stripping
         obj._bs_: int = obj.find('/')
@@ -633,7 +630,7 @@ class MIME(str):
         if self._fp_ != -1:
             # Split parameters, then split each into key/value, stripping whitespace
             return {k.strip(): v.strip() for k, v
-                    in (x.split('=') for x in self[self._fp_+1:].split(';'))}
+                    in (x.split('=', 1) for x in self[self._fp_+1:].split(';'))}
         return {}
 
 class PyExpr(str):

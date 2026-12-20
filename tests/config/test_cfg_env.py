@@ -202,3 +202,13 @@ val = ${a:val}
     # with pytest.raises(InterpolationDepthError):
     #     _ = base_conf["a"]["val"]
     # Skipping direct DepthError test as it's hard to trigger reliably without modifying stdlib internals.
+
+def test_environment_is_literal_inside_nested_interpolation(monkeypatch):
+    value = "a$bc.fdb/$$/${other:key}"
+    monkeypatch.setenv("EXAMPLE_PATH", value)
+    parser = ConfigParser(interpolation=config.EnvExtendedInterpolation())
+    parser.read_string("[paths]\nfile = ${env:example_path}\n[db]\nname = $$${paths:file}/${suffix}\nsuffix = end")
+    assert parser["db"]["name"] == "$" + value + "/end"
+    assert parser.get("paths", "file", raw=True) == "${env:example_path}"
+    parser.read_string("[db]\nsuffix = next")
+    assert parser["db"]["name"] == "$" + value + "/next"

@@ -135,12 +135,31 @@ def unindent_verticals(value: str) -> str:
     indent = None
     for line in value.split('\n'):
         if line.startswith('|'):
+            content = line[1:]
+            spaces = len(content) - len(content.lstrip())
             if indent is None:
-                indent = (len(line[1:]) - len(line[1:].strip())) + 1
-            lines.append(line[indent:])
+                indent = spaces
+            lines.append(content[min(indent, spaces):])
         else:
             lines.append(line)
     return '\n'.join(lines)
+
+def _format_verticals(value: str, *, code: bool=False) -> str:
+    """Anchor indentation on a marked line with no leading content whitespace."""
+    if '\n' not in value:
+        return '| ' + value if value.startswith('|') else value
+    first, *rest = value.split('\n')
+    if not code and not first.startswith('|') and all(
+        line and not line.startswith(('|', '#', ';')) and not line[0].isspace() for line in rest
+    ):
+        return '\n   '.join([first, *rest])
+    # Keep the traditional layout when the first continuation establishes
+    # the one-space margin. Otherwise mark the inline line as the anchor.
+    if first.startswith('|') or not rest[0] or rest[0][0].isspace():
+        if not first:
+            return '\n   |'.join(['|', *rest])
+        first = '| ' + first
+    return first + ''.join('\n   | ' + line if line else '\n   |' for line in rest)
 
 def _eq(a: Any, b: Any) -> bool:
     return str(a) == str(b)
@@ -177,7 +196,8 @@ def _decompose(flag, value):
 class EnvExtendedInterpolation(ExtendedInterpolation):
     """Modified version of `configparser.ExtendedInterpolation` class that adds special
     handling for "env" section that returns value of specified environment variable,
-    or empty string if such variable is not defined.
+    or empty string if such variable is not defined. Environment values are inserted
+    literally, without further interpolation.
 
     Example:
        ```
@@ -219,9 +239,9 @@ class EnvExtendedInterpolation(ExtendedInterpolation):
                         sect = path[0]
                         opt = parser.optionxform(path[1])
                         if sect == 'env':
-                            v = os.getenv(opt.upper(), '')
-                        else:
-                            v = parser.get(sect, opt, raw=True)
+                            accum.append(os.getenv(opt.upper(), ''))
+                            continue
+                        v = parser.get(sect, opt, raw=True)
                     else:
                         raise InterpolationSyntaxError(
                             option, section,
@@ -584,8 +604,8 @@ class Option(Generic[T], ABC):
         Text lines with configuration start with comment marker `;` and end with newline.
 
         Arguments:
-          plain: When True, it outputs only the option value. When False, it includes also
-                 option description and other helpful information.
+          plain: Omit explanatory comments. Values equal to the default are still
+                 included as commented assignments.
 
         Note:
            This function is intended for internal use. To get string describing current
@@ -639,8 +659,8 @@ class Option(Generic[T], ABC):
         processed with [configparser.ConfigParser][].
 
         Arguments:
-          plain: When True, it outputs only the option value. When False, it includes also
-                 option description and other helpful information.
+          plain: Omit explanatory comments. Values equal to the default are still
+                 included as commented assignments.
         """
         return ''.join(self._get_config_lines(plain=plain))
     def has_value(self) -> bool:
@@ -784,24 +804,35 @@ class Config:
         processed with [configparser.ConfigParser][].
 
         Important:
-            When config is optional and the name is an empty string, it returns empty string.
+            Templates can be generated without validation. Unnamed optional sections and
+            unnamed targets of section references are omitted. The reference itself remains.
 
         Arguments:
-          plain: When True, it outputs only the option values. When False, it includes also
-                 option descriptions and other helpful information.
+          plain: Omit descriptions and type and requirement annotations. Assignments
+                 equal to their defaults remain commented out in both modes.
+
+        Raises:
+            ValueError: A required standalone or directly embedded section, or an item
+                in a section list, has no name.
         """
-        if self.optional and not self.name:
-            return ''
+        if not self.name:
+            if self.optional:
+                return ''
+            raise ValueError("Cannot write an unnamed required INI section")
         lines = [f"[{self.name}]\n"]
         if not plain:
             lines.append(';\n')
             for line in self.get_description().strip().splitlines():
                 lines.append(f"; {line}\n")
-        for option in self.options:
+        options = self.options
+        for option in options:
             if not plain:
                 lines.append('\n')
             lines.append(option.get_config(plain=plain))
         for config in self.configs:
+            if not config.name and any(isinstance(opt, ConfigOption) and opt.value is config
+                                       for opt in options):
+                continue
             if subcfg := config.get_config(plain=plain):
                 if not plain:
                     lines.append('\n')
@@ -929,17 +960,7 @@ class StrOption(Option[str]):
         """
         if self._value is None:
             return '<UNDEFINED>'
-        result = self._value
-        if '\n' in result:
-            lines = []
-            indent = '   | ' if has_leading_spaces(result) else '   '
-            for line in result.splitlines(True):
-                if lines:
-                    lines.append(indent + line)
-                else:
-                    lines.append(line)
-            result = ''.join(lines)
-        return result
+        return _format_verticals(self._value)
     def set_as_str(self, value: str) -> None:
         """Set new option value from string.
 
@@ -1528,8 +1549,8 @@ class FlagOption(Option[F], Generic[F]):
         description: Option description. Can span multiple lines.
         required: True if option must have a value.
         default: Default option value.
-        allowed: List of allowed Flag members. When not defined, all members of flag type are
-                 allowed.
+        allowed: By default, individual flags and a named zero are allowed. An explicit
+                 list must include the zero member to allow it.
     """
     def __init__(self, name: str, flag_class: type[F], description: str, *, required: bool=False,
                  default: F | None=None, allowed: list | None=None):
@@ -1537,6 +1558,11 @@ class FlagOption(Option[F], Generic[F]):
         self.allowed: Sequence[F] = flag_class if allowed is None else allowed
         "List of allowed flag values."
         self._members: dict = {i.name.lower(): i for i in self.allowed}
+        # Iterating a Flag class skips its named zero member.
+        if allowed is None:
+            for member in flag_class.__members__.values():
+                if member.value == 0:
+                    self._members[member.name.lower()] = member
         super().__init__(name, flag_class, description, required=required, default=default)
     def _get_value_description(self) -> str:
         return f"flag [{', '.join(x.name.lower() for x in self.allowed)}]\n"
@@ -1810,7 +1836,7 @@ class ListOption(Option[list]):
         `ConfigParser`. Default separator is None. It's possible to use a line break as
         separator. If separator is `None` and the value contains line breaks, it uses
         the line break as separator, otherwise it uses comma as separator."""
-        self._convertor: Convertor = get_convertor(item_type) if not isinstance(item_type, Sequence) else None
+        self._convertor: Convertor = get_convertor(self.item_types[0]) if len(self.item_types) == 1 else None
         super().__init__(name, list, description, required=required, default=default)
         # Value fixup, store copy of default list instead direct assignment
         if default is not None:
@@ -2055,16 +2081,7 @@ class PyCodeOption(Option[PyCode]):
         """
         if self._value is None:
             return '<UNDEFINED>'
-        result = self._value
-        if '\n' in result:
-            lines = []
-            for line in result.splitlines(True):
-                if lines:
-                    lines.append('   | ' + line)
-                else:
-                    lines.append(line)
-            result = ''.join(lines)
-        return result
+        return _format_verticals(self._value, code=True)
     def set_as_str(self, value: str) -> None:
         """Set new option value from string.
 
@@ -2164,16 +2181,7 @@ class PyCallableOption(Option[PyCallable]):
         """
         if self._value is None:
             return '<UNDEFINED>'
-        result = self._value
-        if '\n' in result:
-            lines = []
-            for line in result.splitlines(True):
-                if lines:
-                    lines.append('   | ' + line)
-                else:
-                    lines.append(line)
-            result = ''.join(lines)
-        return result
+        return _format_verticals(self._value, code=True)
     def set_as_str(self, value: str) -> None:
         """Set new option value from string.
 
@@ -2486,6 +2494,8 @@ class ConfigListOption(Option[list]):
         if not self._value:
             return '<UNDEFINED>'
         result = [i.name for i in self._value]
+        if not all(result):
+            raise ValueError(f"Unnamed INI section in option '{self.name}'")
         sep = self.separator
         if sep is None:
             sep = '\n' if sum(len(i) for i in result) > 80 else ',' # noqa: PLR2004

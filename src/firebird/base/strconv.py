@@ -72,7 +72,7 @@ from __future__ import annotations
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException
-from enum import Enum, IntEnum, IntFlag
+from enum import Enum, Flag, IntEnum, IntFlag
 from typing import Any, TypeAlias
 from uuid import UUID
 
@@ -449,14 +449,14 @@ def _register() -> None:
             raise ValueError(f"'{value}' is not a valid member of enum {cls.__name__}")
         return member
     def str2flag(cls: type, value: str) -> Enum:
-        "Converts pipe-separated string to IntFlag value (case-insensitive)."
-        result = None
+        "Converts pipe-separated names, preserving IntFlag's historical KeyError."
+        members = {k.lower(): v for k, v in cls.__members__.items()}
+        result = cls(0)
         for item in value.lower().split('|'):
-            value = {k.lower(): v for k, v in cls.__members__.items()}[item.strip()]
-            if result:
-                result |= value
-            else:
-                result = value
+            name = item.strip()
+            if name not in members and not issubclass(cls, IntFlag):
+                raise ValueError(f"'{value}' is not a valid member of enum {cls.__name__}")
+            result |= members[name]
         return result
 
     register_convertor(str)
@@ -471,6 +471,7 @@ def _register() -> None:
     register_convertor(Enum, to_str=enum2str, from_str=str2enum)
     # We must register IntEnum and IntFlag because 'int' is before Enum in MRO
     register_convertor(IntEnum, to_str=enum2str, from_str=str2enum)
+    register_convertor(Flag, to_str=enum2str, from_str=str2flag)
     register_convertor(IntFlag, to_str=enum2str, from_str=str2flag)
 
 _register()

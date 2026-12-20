@@ -361,3 +361,23 @@ option_name = <UNDEFINED>
     assert opt.get_config(plain=True) == expected_plain_multi
     opt.set_value(None)
     assert opt.get_config(plain=True) == "option_name = <UNDEFINED>\n"
+
+
+@pytest.mark.parametrize("plain", [False, True])
+@pytest.mark.parametrize("value", [
+    "text\n  indented\nnormal", "\n  indented\nnormal", "text\n\n\tindent\n\n",
+    "text\n;comment\n#comment\n|literal", "|start", "|first\n  more\n|last",
+    "\nheader\n\tbody\n", "head\n\nnormal", "data\n|\nend",
+])
+def test_ini_round_trip(value, plain):
+    opt = config.StrOption("text", "Text")
+    opt.value = value
+    parser = ConfigParser(interpolation=None)
+    parser.read_string("[test]\n" + opt.get_config(plain=plain))
+    opt.clear()
+    opt.load_config(parser, "test")
+    assert opt.value == value
+
+
+def test_legacy_vertical_margin_never_removes_content():
+    assert config.unindent_verticals("|   title\n|     body\n| x\n|end") == "title\n  body\nx\nend"

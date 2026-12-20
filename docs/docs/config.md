@@ -104,7 +104,44 @@ create initial one using `Config.get_config()` method.
 !!! note
     [Config.get_config][firebird.base.config.Config.get_config] works with current configuration
     values. When called on "empty" instance it returns "default" configuration. Option values
-    that match the default are returned as commented out.
+    that match the default are returned as commented assignments. This also applies
+    with `plain=True`, which omits descriptions, type information and required markers.
+
+Generating a template does not call `validate()`. An unnamed optional section is
+omitted. A `ConfigOption` without a section name still appears in the parent,
+including its required marker in documented output. No empty section header is
+written. Give a required root or directly embedded configuration and each
+`ConfigListOption` item a name before generating INI. Otherwise generation raises
+`ValueError` to avoid losing the section's data.
+
+!!! warning "Defaults can contain secrets"
+    A commented assignment can expose a secret, including a default obtained from
+    the environment. Removing an active option after parsing does not remove a
+    comment from the original text. For a single section, select the options safe
+    to persist **before** rendering them. For example, to store only host and port:
+
+    ```python
+    text = f"[{server.name}]\n" + "".join(
+        option.get_config(plain=True)
+        for option in server.options if option.name in {"host", "port"}
+    )
+    ```
+
+With `EnvExtendedInterpolation`, a reference such as `${env:DB_PATH}` inserts the
+environment value literally. Dollar signs inside it are data. In the INI text,
+`$$` still escapes a dollar sign and references to other options still expand.
+Keep the original reference if you need to save it later. Rendering a loaded
+option writes its current value, which may contain the expanded secret.
+
+For multiline strings and Python code, the first line marked with `|` sets the
+indentation margin after the bar. Subsequent marked lines lose at most that much
+leading whitespace. For example, `text = | first` followed by an indented
+`|   second` preserves two spaces before `second`. To write a literal initial bar,
+use `text = | |start`, or assign `"|start"` to the option's `value` before rendering.
+The usual `ConfigParser` whitespace rules still apply to the ends of lines and
+to leading whitespace on the assignment line.
+
+Here is the default template for the example above.
 
 ```ini
 >>> print(app_config.get_config())

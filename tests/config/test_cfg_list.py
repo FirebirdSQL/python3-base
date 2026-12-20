@@ -725,3 +725,12 @@ def test_separator_override(test_params: ParamBase):
     else: # For string list, it will just parse as one item
         opt.set_as_str("item1, item2")
         assert opt.value == ["item1, item2"]
+
+
+@pytest.mark.parametrize("types", [[int], (int,)])
+def test_single_type_sequence(types):
+    opt = config.ListOption("ids", types, "IDs")
+    opt.set_as_str("1, 2")
+    assert opt.value == [1, 2]
+    with pytest.raises(ValueError):
+        opt.set_as_str("invalid")

@@ -624,3 +624,7 @@ def test_load_function():
         load("firebird.base.types") # Missing ':'
     with pytest.raises(ValueError):
         load(":ByteOrder") # Missing module
+
+
+def test_mime_parameter_with_equals():
+    assert MIME('text/plain;param="a=b"; other=x==').params == {"param": '"a=b"', "other": "x=="}

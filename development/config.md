@@ -24,7 +24,13 @@ the same value, text, and protobuf paths as comparable options. `ListOption` and
 rely on `strconv` convertors.
 
 `load_config()` reads `configparser` sections. `EnvExtendedInterpolation` adds `${env:VAR}`
-interpolation. Multiline text has special vertical-bar handling to preserve indentation.
+interpolation. Treat substituted environment values as literal data. INI references
+still expand recursively. Strings, code and callables share the vertical-bar margin
+convention. Test generated text through the parser as well as hand-written blocks.
+`get_config()` generates incomplete templates independently of validation. Skip unnamed
+optional sections and unnamed `ConfigOption` targets while retaining their parent
+assignments. Reject unnamed required direct sections and unnamed list items. Both
+output modes include commented defaults, so select safe options before persisting text.
 `get_config()` writes an INI representation. `load_proto()` and `save_proto()` exchange values
 via `ConfigProto`; `proto/config.proto` defines its `Value` oneof and nested configuration
 maps. Preserve field numbering and existing value meanings when changing this format.

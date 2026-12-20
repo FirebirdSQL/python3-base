@@ -6,7 +6,8 @@ The module provides symmetric conversion between Python values and strings. A `C
 is keyed by type; `register_convertor()`, `register_class()`, and `update_convertor()` manage
 the registry. `convert_to_str()` and `convert_from_str()` are the main operations; `has_convertor()`
 and `get_convertor()` expose registration state. Resolution considers type inheritance, so
-built-ins include separate registrations for `IntEnum` and `IntFlag` in addition to `Enum` and `int`.
+built-ins include separate registrations for `IntEnum`, `Flag` and `IntFlag` in addition to
+`Enum` and `int`. Both flag types accept pipe-separated member names.
 
 Built-in convertors are registered during module import for scalar, decimal, UUID, MIME,
 ZMQ address, boolean, and enum types. `config.ListOption` and `config.DataclassOption` depend

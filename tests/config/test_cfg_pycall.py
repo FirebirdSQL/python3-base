@@ -397,3 +397,16 @@ option_name = <UNDEFINED>
 
     opt.set_value(None)
     assert opt.get_config(plain=True) == "option_name = <UNDEFINED>\n"
+
+
+@pytest.mark.parametrize("first", ["", "\n"])
+def test_ini_callable_round_trip(first):
+    source = first + "def f(a,b):\n    return a-b"
+    opt = config.PyCallableOption("fn", "Function", signature="f(a,b)")
+    opt.set_as_str(source)
+    parser = ConfigParser()
+    parser.read_string("[test]\n" + opt.get_config(plain=True))
+    opt.clear()
+    opt.load_config(parser, "test")
+    assert opt.value == source
+    assert opt.value(5, 2) == 3

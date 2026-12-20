@@ -364,3 +364,15 @@ option_name = <UNDEFINED>
 
     opt.set_value(None)
     assert opt.get_config(plain=True) == "option_name = <UNDEFINED>\n"
+
+
+@pytest.mark.parametrize("first", ["", "\n"])
+def test_ini_code_round_trip(first):
+    source = first + "if True:\n    x = 1\n\ny = x\n"
+    opt = config.PyCodeOption("code", "Code")
+    opt.set_as_str(source)
+    parser = ConfigParser()
+    parser.read_string("[test]\n" + opt.get_config())
+    opt.clear()
+    opt.load_config(parser, "test")
+    assert opt.value == source

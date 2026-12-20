@@ -436,3 +436,20 @@ option_name = <UNDEFINED>
 option_name = two
 """
     assert opt_allowed.get_config() == expected_lines_allowed
+
+
+@pytest.mark.parametrize("allowed", [None, [SimpleIntFlag.NONE, SimpleIntFlag.ONE]])
+def test_named_zero(allowed):
+    opt = config.FlagOption("mode", SimpleIntFlag, "Mode", default=SimpleIntFlag.NONE, allowed=allowed)
+    assert opt.get_formatted() == "none"
+    opt.value = SimpleIntFlag.ONE
+    opt.set_as_str("none")
+    assert opt.value is SimpleIntFlag.NONE
+
+
+def test_named_zero_excluded():
+    opt = config.FlagOption("mode", SimpleIntFlag, "Mode", allowed=[SimpleIntFlag.ONE])
+    with pytest.raises(ValueError):
+        opt.set_as_str("none")
+    with pytest.raises(ValueError):
+        opt.value = SimpleIntFlag.NONE

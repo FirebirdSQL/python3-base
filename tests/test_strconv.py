@@ -36,7 +36,7 @@
 from __future__ import annotations
 
 from decimal import Decimal # Import specific exception
-from enum import Enum, IntEnum, IntFlag, auto # Added auto
+from enum import Enum, Flag, IntEnum, IntFlag, auto # Added auto
 from uuid import NAMESPACE_OID, UUID, uuid5
 
 import pytest
@@ -404,3 +404,15 @@ def test_register_class_logic():
     # Cleanup (optional, requires internal access or unregister function)
     # del _classes["TempClassForRegister"]
     # del _convertors[TempClassForRegister]
+
+
+def test_plain_flag_round_trip():
+    class Mode(Flag):
+        READ = auto()
+        WRITE = auto()
+
+    both = Mode.READ | Mode.WRITE
+    assert convert_from_str(Mode, convert_to_str(both)) == both
+    assert convert_from_str(Mode, "read | WRITE") == both
+    with pytest.raises(ValueError):
+        convert_from_str(Mode, "other")
