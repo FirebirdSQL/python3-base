@@ -41,11 +41,13 @@ import inspect
 import gc # For testing weak references
 import weakref
 from functools import partial
+from types import MethodType
 from typing import Any # Added for type hints
 
 import pytest
 
 from firebird.base.signal import Signal, _EventSocket, eventsocket, signal
+from firebird.base.types import Distinct
 
 # --- Test Setup & Fixtures ---
 
@@ -325,13 +327,10 @@ def test_signal_connect_various_types(receiver):
 
     # Instance Method
     sig.connect(receiver.slot_method)
-    assert receiver.slot_method.__self__ in sig._islots # Check instance is key
-    assert sig._islots[receiver.slot_method.__self__] == receiver.slot_method.__func__
-
-    # Class Method
     sig.connect(SignalTestMixin.slot_cls_method)
-    assert SignalTestMixin.slot_cls_method.__self__ in sig._islots # Class is key
-    assert sig._islots[SignalTestMixin.slot_cls_method.__self__] == SignalTestMixin.slot_cls_method.__func__
+    sig.emit(42)
+    assert receiver.slot_call_count == 1
+    assert ns["call_count"] == 1
 
     # Regular Function (stored as weakref)
     sig_func = Signal(inspect.Signature.from_callable(_func).replace(parameters=[p for p in inspect.signature(_func).parameters.values() if p.name != 'self'], return_annotation=inspect.Signature.empty))
@@ -453,8 +452,7 @@ def test_signal_emit_to_method_on_deleted_instance(receiver):
     assert DummySlotClass.call_count == 1 # Unchanged
     assert receiver.checkval == 2
     assert receiver.slot_call_count == 2
-    # Internal slot count might decrease depending on WeakKeyDictionary timing
-    # assert len(sig._islots) == 1 # This might be flaky
+    assert len(sig._islots) == 1
 
 def test_signal_emit_to_deleted_function(receiver):
     """Tests that signals skip calls to functions that have been deleted."""
@@ -529,15 +527,12 @@ def test_signal_disconnect_various_types(receiver):
 
     # Instance Method
     sig.connect(receiver.slot_method)
-    assert receiver.slot_method.__self__ in sig._islots
     sig.disconnect(receiver.slot_method)
-    assert receiver.slot_method.__self__ not in sig._islots
-
-    # Class Method
     sig.connect(SignalTestMixin.slot_cls_method)
-    assert SignalTestMixin.slot_cls_method.__self__ in sig._islots
     sig.disconnect(SignalTestMixin.slot_cls_method)
-    assert SignalTestMixin.slot_cls_method.__self__ not in sig._islots
+    sig.emit(42)
+    assert receiver.slot_call_count == 0
+    assert ns["call_count"] == 0
 
     # Regular Function
     sig_func.connect(_func)
@@ -641,17 +636,13 @@ def test_event_assign_and_clear(receiver):
     obj.event3 = None
     assert not obj.event3.is_set()
 
-    # Assign partial
-    obj.event = partial(slot_instance.set_val_extra, extra="Partial")
-    assert obj.event.is_set()
-    obj.event = None
-    assert not obj.event.is_set()
-
-    # Assign method with extra default kwarg (OK)
-    obj.event = slot_instance.set_val_kw
-    assert obj.event.is_set()
-    obj.event = None
-    assert not obj.event.is_set()
+    for handler in (partial(slot_instance.set_val_extra, extra="Partial"), slot_instance.set_val_kw):
+        with pytest.raises(ValueError, match="Callable signature"):
+            obj.event = handler
+        obj.event3 = handler
+        obj.event3(42)
+        assert slot_instance.checkval == 42
+        obj.event3 = None
 
     # Assign non-callable
     with pytest.raises(ValueError, match="Connection to non-callable"):
@@ -740,17 +731,9 @@ def test_event_handler_partial_kwarg_variants(receiver):
     obj = DummyEventClass() # event expects (value: int) -> None
     slot_instance = DummyEventSlotClass()
 
-    # Partial with extra default kwarg (OK to assign)
-    part_def = partial(_func_with_kw_default, slot_instance) # Binds test_instance
-    # Assign to event_nopar as it matches the remaining signature () -> None
-    # Needs adjustment in DummyEventClass if event_nopar removed
-    # Let's assign to event3 (value) -> None , binding value in partial
     part_def_bound = partial(_func_with_kw_default, slot_instance, 99)
-    obj.event3 = part_def_bound # Signature now matches () -> None conceptually
-    assert obj.event3.is_set()
-    # Calling event3 (which takes value) will fail if partial expects no args left.
-    # Revisit: Assigning partials needs careful signature matching.
-    # Let's test assignment directly to a compatible event signature:
+    with pytest.raises(ValueError, match="Callable signature"):
+        obj.event3 = part_def_bound
     obj.event_nopar = part_def_bound # Assign partial expecting no args to event_nopar
     assert obj.event_nopar.is_set()
     obj.event_nopar() # Call event
@@ -768,3 +751,430 @@ def test_event_handler_partial_kwarg_variants(receiver):
     part_man_bound = partial(_func_with_kw, slot_instance, 100, kiwi="test") # Provide mandatory kwarg
     obj.event_nopar = part_man_bound
     assert obj.event_nopar.is_set() # Should be set
+
+
+class EqualComponent(Distinct):
+    def __init__(self, label, calls):
+        self.label = label
+        self.calls = calls
+
+    def get_key(self):
+        return 1
+
+    def __bool__(self):
+        return False
+
+    @signal
+    def changed(self, value):
+        pass
+
+    @eventsocket
+    def compute(self, value) -> int:
+        pass
+
+    def first(self, value) -> int:
+        self.calls.append((self.label, "first", value))
+        return value + 1
+
+    def second(self, value) -> int:
+        self.calls.append((self.label, "second", value))
+        return value + 2
+
+
+def test_equal_owners_and_receivers():
+    calls = []
+    a, b = EqualComponent("a", calls), EqualComponent("b", calls)
+    assert a == b and hash(a) == hash(b)
+    assert a.changed is not b.changed
+    a.compute = b.first
+    assert not b.compute.is_set()
+    b.compute = a.second
+    assert a.compute(1) == 2
+    assert b.compute(2) == 4
+    a.compute = None
+    assert b.compute.is_set()
+    calls.clear()
+    a.changed.connect(a.first)
+    a.changed.connect(b.first)
+    a.changed.connect(a.second)
+    a.changed.connect(a.first)
+    a.changed.connect(lambda value: calls.append(value))
+    b.changed(0)
+    assert not calls
+    a.changed(1)
+    assert calls == [1, ("a", "first", 1), ("b", "first", 1), ("a", "second", 1)]
+    calls.clear()
+    a.changed.disconnect(a.first)
+    a.changed.disconnect(a.first)
+    a.changed(2)
+    assert calls == [2, ("b", "first", 2), ("a", "second", 2)]
+    gone = weakref.ref(a)
+    del a
+    gc.collect()
+    assert gone() is None
+    assert not b.compute.is_set()
+    assert b.compute(3) is None
+
+
+def test_two_methods_and_collected_receiver():
+    calls = []
+    receiver = EqualComponent("live", calls)
+    emitter = EqualComponent("source", calls)
+    emitter.changed.connect(receiver.first)
+    emitter.changed.connect(receiver.second)
+    emitter.changed(1)
+    assert calls == [("live", "first", 1), ("live", "second", 1)]
+    emitter.compute = receiver.first
+    assert emitter.compute(1) == 2
+    gone = weakref.ref(receiver)
+    del receiver
+    gc.collect()
+    assert gone() is None
+    assert not emitter.changed._islots
+    assert emitter.compute(1) is None
+
+
+def test_function_collection_and_churn():
+    obj = DummyEventClass()
+    sig = Signal(slot_signature)
+    for _ in range(1000):
+        def temporary(value):
+            return value
+        sig.connect(temporary)
+        obj.event3 = temporary
+    assert obj.event3(42) == 42
+    del temporary
+    gc.collect()
+    assert not obj.event3.is_set()
+    assert obj.event3(42) is None
+    assert not sig._slots
+
+
+@pytest.mark.parametrize("use_partial", [False, True])
+def test_strong_callback_release(use_partial):
+    obj = DummyEventClass()
+    sig = Signal(slot_signature)
+    handler = lambda value: value + 1
+    if use_partial:
+        handler = partial(handler)
+    target = weakref.ref(handler)
+    sig.connect(handler)
+    obj.event3 = handler
+    del handler
+    gc.collect()
+    assert obj.event3(2) == 3
+    obj.event3 = None
+    assert target() is not None
+    sig.clear()
+    gc.collect()
+    assert target() is None
+
+
+def test_signal_mutations_and_exceptions():
+    calls = []
+    sig = Signal(nopar_signature)
+
+    def first():
+        calls.append("first")
+        sig.disconnect(first)
+        sig.connect(last)
+
+    def second():
+        calls.append("second")
+
+    def last():
+        calls.append("last")
+
+    sig.connect(first)
+    sig.connect(second)
+    sig()
+    assert calls == ["first", "second", "last"]
+    sig.clear()
+
+    def fail():
+        raise RuntimeError("slot error")
+
+    sig.connect(fail)
+    sig.connect(second)
+    with pytest.raises(RuntimeError, match="slot error"):
+        sig()
+    assert calls == ["first", "second", "last"]
+
+
+def test_method_disconnect_during_delivery():
+    calls = []
+    sig = Signal(nopar_signature)
+
+    class Receiver:
+        def run(self):
+            calls.append(self)
+            sig.disconnect(self.run)
+            sig.disconnect(b.run)
+
+    a, b, c = Receiver(), Receiver(), Receiver()
+    for receiver in (a, b, c):
+        sig.connect(receiver.run)
+    sig()
+    assert calls == [a, c]
+
+
+@pytest.mark.parametrize("slot", [
+    lambda extra=0: None,
+    lambda b, a, extra=0: None,
+    lambda a, b=1, extra=0: None,
+    lambda a, *, b, extra=0: None,
+    lambda a, b, extra: None,
+])
+def test_required_parameters_match_in_order(slot):
+    class Source:
+        @eventsocket
+        def event(self, a, b):
+            pass
+
+    sig = Signal(inspect.signature(lambda a, b: None))
+    with pytest.raises(ValueError):
+        sig.connect(slot)
+    obj = Source()
+    obj.event = lambda a, b: a - b
+    with pytest.raises(ValueError):
+        obj.event = slot
+    assert obj.event(5, 2) == 3
+
+
+def test_extras_must_preserve_bindings():
+    for expected, slot in [
+        (lambda a=1: None, lambda extra=0, a=1: None),
+        (lambda *args: None, lambda extra=0, *args: None),
+        (lambda **kwargs: None, lambda *, extra=0, **kwargs: None),
+        (lambda: None, lambda extra=0, /: None),
+    ]:
+        with pytest.raises(ValueError):
+            Signal(inspect.signature(expected)).connect(slot)
+    sig = Signal(inspect.signature(lambda a, *, b: None))
+    calls = []
+    sig.connect(lambda a, extra=0, *, b: calls.append((a, b)))
+    sig.connect(lambda a, *, extra=0, b: calls.append((a, b)))
+    sig(1, b=2)
+    assert calls == [(1, 2), (1, 2)]
+
+
+def test_annotations_with_extra_parameters():
+    def wrong_result(value: int, extra=0) -> str:
+        return str(value)
+
+    def wrong_parameter(value: str, extra=0) -> int:
+        return int(value)
+
+    sig = Signal(inspect.signature(_func_int_ret))
+    sig.connect(wrong_result)
+    with pytest.raises(ValueError):
+        sig.connect(wrong_parameter)
+    obj = DummyEventClass()
+    for slot in (wrong_parameter, wrong_result):
+        with pytest.raises(ValueError):
+            obj.event2 = slot
+
+
+def test_reconnection_and_clear_during_emission():
+    sig = Signal(nopar_signature)
+    calls = []
+
+    def reconnect():
+        calls.append("reconnect")
+        if len(calls) == 1:
+            sig.disconnect(reconnect)
+            sig.connect(reconnect)
+
+    def stop():
+        calls.append("stop")
+        sig.clear()
+
+    sig.connect(reconnect)
+    sig()
+    assert calls == ["reconnect"]
+    sig.connect(stop)
+    sig.connect(lambda: calls.append("unreachable"))
+    sig()
+    sig()
+    assert calls == ["reconnect", "reconnect", "stop"]
+
+
+def test_method_added_during_method_delivery():
+    calls = []
+    sig = Signal(nopar_signature)
+
+    class Receiver:
+        def first(self):
+            calls.append(1)
+            sig.connect(self.second)
+
+        def second(self):
+            calls.append(2)
+
+    receiver = Receiver()
+    sig.connect(receiver.first)
+    sig()
+    assert calls == [1]
+    sig()
+    assert calls == [1, 1, 2]
+
+
+def test_owner_capture_teardown():
+    class Component:
+        @signal
+        def changed(self):
+            pass
+
+        @eventsocket
+        def delegate(self):
+            pass
+
+    obj = Component()
+    obj.changed.connect(lambda captured=obj: captured)
+    obj.delegate = lambda captured=obj: captured
+    owner = weakref.ref(obj)
+    del obj
+    gc.collect()
+    assert owner() is not None
+    obj = owner()
+    obj.changed.clear()
+    obj.delegate = None
+    del obj
+    gc.collect()
+    assert owner() is None
+
+
+def test_event_replacement_after_collection():
+    class Component:
+        __hash__ = None
+
+        @eventsocket
+        def delegate(self, value):
+            pass
+
+        @signal
+        def changed(self, value):
+            pass
+
+    component = Component()
+    handler = DummySlotClass()
+    component.delegate = handler.set_val
+    component.changed.connect(handler.set_val)
+    del handler
+    gc.collect()
+    assert component.delegate(1) is None
+    assert not component.delegate.is_set()
+
+    def fail(value):
+        raise RuntimeError(value)
+
+    component.delegate = fail
+    with pytest.raises(RuntimeError, match="delegated"):
+        component.delegate("delegated")
+    component.delegate = lambda value: value * 2
+    assert component.delegate(21) == 42
+
+
+def test_equal_unhashable_partials_have_independent_connections():
+    class EqualPartial(partial):
+        def __eq__(self, other):
+            return isinstance(other, EqualPartial)
+
+    calls = []
+
+    def store(label, value):
+        calls.append((label, value))
+
+    first = EqualPartial(store, "first")
+    second = EqualPartial(store, "second")
+    sig = Signal(slot_signature)
+    sig.connect(first)
+    sig.connect(second)
+    sig.connect(first)
+    sig(1)
+    sig.disconnect(second)
+    sig(2)
+    assert calls == [("first", 1), ("second", 1), ("first", 2)]
+
+
+def test_event_dynamic_method_lifetime():
+    component = DummyEventClass()
+    receiver = DummySlotClass()
+    receiver.offset = 5
+
+    def compute(self, value):
+        return self.offset + value
+
+    function_ref = weakref.ref(compute)
+    receiver_ref = weakref.ref(receiver)
+    component.event3 = MethodType(compute, receiver)
+    del compute
+    gc.collect()
+    assert component.event3.is_set()
+    assert component.event3(2) == 7
+    del receiver
+    gc.collect()
+    assert receiver_ref() is None
+    assert not component.event3.is_set()
+    assert component.event3(2) is None
+    component.event3 = None
+    gc.collect()
+    assert function_ref() is None
+
+
+def test_reused_callback_id_during_emission(monkeypatch):
+    sig = Signal(nopar_signature)
+    calls = []
+    keep_alive = []
+
+    def original():
+        calls.append("original")
+        sig.disconnect(keep_alive.pop())
+
+    def install():
+        assert original_ref() is None
+
+        def replacement():
+            calls.append("replacement")
+
+        keep_alive.append(replacement)
+        sig.connect(replacement)
+
+    # Simulate allocator reuse deterministically, only for the two successive functions.
+    def callback_id(obj):
+        return -1 if obj.__name__ in ("original", "replacement") else id(obj)
+
+    monkeypatch.setattr("firebird.base.signal.id", callback_id, raising=False)
+    original_ref = weakref.ref(original)
+    keep_alive.append(original)
+    sig.connect(original)
+    sig.connect(install)
+    del original
+    sig()
+    assert calls == ["original", "replacement"]
+
+
+@pytest.mark.parametrize("event", [False, True])
+def test_default_type_matters(event):
+    class Component:
+        @eventsocket
+        def delegate(self, value=True):
+            pass
+
+    def valid(value=True):
+        return value
+
+    def invalid(value=1):
+        return value
+
+    if event:
+        component = Component()
+        component.delegate = valid
+        with pytest.raises(ValueError):
+            component.delegate = invalid
+        assert component.delegate() is True
+    else:
+        sig = Signal(inspect.signature(valid))
+        sig.connect(valid)
+        with pytest.raises(ValueError):
+            sig.connect(invalid)

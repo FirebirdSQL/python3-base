@@ -23,6 +23,11 @@ flags, UUIDs, MIME types, lists, Python expressions/code/callables, nested confi
 the same value, text, and protobuf paths as comparable options. `ListOption` and `DataclassOption`
 rely on `strconv` convertors.
 
+`PyCallableOption` compares parameters in declaration order, including names, kinds,
+default types and values, and annotations. Compare evaluated annotations with their
+deferred spelling, including qualified forms such as `typing.List[int]`, without
+evaluating annotation strings during validation.
+
 `load_config()` reads `configparser` sections. `EnvExtendedInterpolation` adds `${env:VAR}`
 interpolation. Treat substituted environment values as literal data. INI references
 still expand recursively. Strings, code and callables share the vertical-bar margin

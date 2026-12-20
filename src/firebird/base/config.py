@@ -101,9 +101,9 @@ from configparser import (
 )
 from decimal import Decimal, DecimalException
 from enum import Enum, Flag, _high_bit
-from inspect import Parameter, Signature, signature
+from inspect import Signature, formatannotation, signature
 from pathlib import Path
-from typing import Any, Generic, TypeVar, cast, get_type_hints
+from typing import Any, Generic, TypeVar, get_type_hints
 from uuid import UUID
 
 from .config_pb2 import ConfigProto
@@ -161,8 +161,12 @@ def _format_verticals(value: str, *, code: bool=False) -> str:
         first = '| ' + first
     return first + ''.join('\n   | ' + line if line else '\n   |' for line in rest)
 
-def _eq(a: Any, b: Any) -> bool:
-    return str(a) == str(b)
+def _same_annotation(a: Any, b: Any) -> bool:
+    """Compare deferred and evaluated annotations without evaluating source text."""
+    if isinstance(a, str) != isinstance(b, str):
+        text, annotation = (a, b) if isinstance(a, str) else (b, a)
+        return text == str(annotation) or text == formatannotation(annotation)
+    return a == b
 
 # --- Internal helpers for FlagOption copied from stdlib enum (pre-Python 3.11) ---
 def _decompose(flag, value):
@@ -2149,6 +2153,8 @@ class PyCallableOption(Option[PyCallable]):
         name: Option name.
         description: Option description. Can span multiple lines.
         signature: Callable signature, callable or string with callable signature (function header).
+                   Parameters must match in order, name, kind, default and annotation.
+                   The return annotation must also match.
         required: True if option must have a value.
         default: Default option value.
 
@@ -2217,17 +2223,18 @@ class PyCallableOption(Option[PyCallable]):
         self._check_value(value)
         if value is not None:
             val_sig = signature(value._callable_)
-            if not _eq(val_sig.return_annotation, self.signature.return_annotation):
+            if not _same_annotation(val_sig.return_annotation, self.signature.return_annotation):
                 raise ValueError("Wrong callable return type")
             if len(val_sig.parameters) != len(self.signature.parameters):
                 raise ValueError("Wrong number of parameters")
-            for par in self.signature.parameters.values():
-                val_par: Parameter = val_sig.parameters[cast(Signature, par).name]
-                if not _eq(val_par.annotation, cast(Signature, par).annotation):
+            for par, val_par in zip(self.signature.parameters.values(), val_sig.parameters.values(), strict=True):
+                if val_par.name != par.name:
+                    raise ValueError(f"Expected parameter '{par.name}', got '{val_par.name}'")
+                if not _same_annotation(val_par.annotation, par.annotation):
                     raise ValueError(f"Wrong type, parameter '{val_par.name}'")
-                if not _eq(val_par.default, cast(Signature, par).default):
+                if type(val_par.default) is not type(par.default) or val_par.default != par.default:
                     raise ValueError(f"Wrong default, parameter '{val_par.name}'")
-                if not _eq(val_par.kind, cast(Signature, par).kind):
+                if val_par.kind != par.kind:
                     raise ValueError(f"Wrong parameter kind, parameter '{val_par.name}'")
         self._value = value
     def load_proto(self, proto: ConfigProto) -> None:

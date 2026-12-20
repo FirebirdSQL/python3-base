@@ -37,6 +37,7 @@
 
 from __future__ import annotations
 
+import typing
 from inspect import signature, Signature # Import Signature for type hint
 import pytest
 from configparser import ConfigParser # Import for type hinting
@@ -410,3 +411,44 @@ def test_ini_callable_round_trip(first):
     opt.load_config(parser, "test")
     assert opt.value == source
     assert opt.value(5, 2) == 3
+
+
+@pytest.mark.parametrize("evaluate", [False, True])
+def test_ordered_callable_parameters(evaluate):
+    def expected(a: int, b: int = 2) -> int:
+        return a - b
+
+    opt = config.PyCallableOption("fn", "Function", signature(expected, eval_str=evaluate))
+    opt.set_as_str("def f(a: int, b: int = 2) -> int: return a-b")
+    assert opt.value(5) == 3
+    for params in ("b: int, a: int = 2", "a: int, c: int = 2", "a: int, b: int = 3",
+                   "a: int, *, b: int = 2", "a: str, b: int = 2"):
+        with pytest.raises(ValueError):
+            opt.set_as_str(f"def f({params}) -> int: return 0")
+        assert opt.value(5) == 3
+
+
+def test_reversed_callable_parameters():
+    opt = config.PyCallableOption("fn", "Function", "f(a,b)")
+    with pytest.raises(ValueError):
+        opt.set_as_str("def f(b,a): return a-b")
+
+
+@pytest.mark.parametrize("evaluate", [False, True])
+def test_qualified_typing_annotations(evaluate):
+    def expected(values: typing.List[int]) -> typing.List[int]:
+        return values
+
+    opt = config.PyCallableOption("fn", "Function", signature(expected, eval_str=evaluate))
+    opt.set_as_str("def f(values: typing.List[int]) -> typing.List[int]: return values")
+    assert opt.value([1]) == [1]
+    with pytest.raises(ValueError, match="Wrong type"):
+        opt.set_as_str("def f(values: typing.List[str]) -> typing.List[int]: return []")
+
+
+def test_callable_default_type_matters():
+    opt = config.PyCallableOption("fn", "Function", "f(value=True)")
+    opt.set_as_str("def f(value=True): return value")
+    with pytest.raises(ValueError, match="Wrong default"):
+        opt.set_as_str("def f(value=1): return value")
+    assert opt.value() is True

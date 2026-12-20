@@ -53,9 +53,9 @@ objects, or lambda functions. The `inspect` module is used to enforce signature
 matching between the signal/eventsocket definition and the connected slots.
 
 Important:
-    All type annotations in signatures are significant, so callbacks must have exactly the
-    same annotations as signatures used by signals or events. The sole exception are excess
-    keyword  arguments with default values defined on connected callable.
+    Parameter annotations are significant. Events also require matching return
+    annotations. Slots may add defaulted keyword-capable parameters only when
+    they preserve the binding of every argument accepted by the declared signature.
 
 Tip:
     You may use [functools.partial][] to adapt callable with different signatures. However,
@@ -68,9 +68,41 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import partial
-from inspect import Signature, ismethod
+from inspect import Parameter, Signature, ismethod
 from typing import Any
-from weakref import ReferenceType, WeakKeyDictionary, ref
+from weakref import ReferenceType, ref
+
+
+def _store_weak(mapping: dict, key: Any, owner: Any, value: Any) -> None:
+    """Keep the value until its owner dies, without comparing or hashing owners."""
+    def discard(dead):
+        entry = mapping.get(key)
+        if entry is not None and entry[0] is dead:
+            del mapping[key]
+
+    mapping[key] = (ref(owner, discard), value)
+
+
+def _matches(expected: Signature, given: Signature) -> bool:
+    """Allow optional extras only where they cannot intercept a valid argument."""
+    if expected.return_annotation != given.return_annotation:
+        return False
+    required = iter(expected.parameters.values())
+    current = next(required, None)
+    for param in given.parameters.values():
+        if param == current and type(param.default) is type(current.default):
+            current = next(required, None)
+            continue
+        if param.name in expected.parameters or param.default is Parameter.empty:
+            return False
+        if param.kind not in (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY):
+            return False
+        if (param.kind == Parameter.POSITIONAL_OR_KEYWORD and current is not None
+                and current.kind <= Parameter.VAR_POSITIONAL):
+            return False
+        if any(p.kind == Parameter.VAR_KEYWORD for p in expected.parameters.values()):
+            return False
+    return current is None
 
 
 class Signal:
@@ -84,13 +116,9 @@ class Signal:
                    connected slots.
 
     Important:
-        Only slots that match the signature could be connected to signal. The check is
-        performed only on parameters, and not on return value type (as signals does
-        not have/ignore return values).
-
-        The match must be exact, including type annotations, parameter names, order,
-        parameter type etc. The sole exception to this rule are excess slot keyword
-        arguments with default values.
+        Parameter names, kinds, order, defaults and annotations must match.
+        Additional defaulted keyword-capable parameters are allowed when they
+        preserve existing bindings. Signals ignore the return annotation.
 
     Note:
         Signal functions with signatures different from signal could be adapted using
@@ -105,21 +133,10 @@ class Signal:
         self.block: bool = False
         "Toggle to block / unblock signal transmission"
         self._slots: list[Callable | ReferenceType[Callable]] = []
-        self._islots: WeakKeyDictionary = WeakKeyDictionary()
+        self._islots: dict[tuple[int, int], tuple[ReferenceType, Callable]] = {}
     def __call__(self, *args, **kwargs):
         """Shortcut for `emit(*args, **kwargs)`."""
         self.emit(*args, **kwargs)
-    def _kw_test(self, sig: Signature) -> bool:
-        """Internal helper to check if the only difference between `sig` and `self._sig`
-        is the presence of extra keyword arguments with default values in `sig`.
-        """
-        p = sig.parameters
-        result = False
-        for k in set(p).difference(set(self._sig.parameters)):
-            result = True
-            if p[k].default is Signature.empty:
-                return False
-        return result
     def emit(self, *args, **kwargs) -> None:
         """Emit the signal, calling all connected slots with the given arguments.
 
@@ -132,19 +149,31 @@ class Signal:
         """
         if self.block:
             return
-        for slot in self._slots:
-            if isinstance(slot, partial):
-                slot(*args, **kwargs)
-            elif isinstance(slot, ref):
-                # If it's a weakref, call the ref to get the instance and then call the func
-                # Don't wrap in try/except so we don't risk masking exceptions from the actual func call
-                if (t_slot := slot()) is not None:
-                    t_slot(*args, **kwargs)
+        # Keep additions visible during delivery, but call a reconnected
+        # function only once. Removal can shift several earlier entries.
+        delivered: dict[int, ReferenceType] = {}
+        index = 0
+        while index < len(self._slots):
+            entry = self._slots[index]
+            slot = entry() if isinstance(entry, ref) else entry
+            if slot is not None:
+                # An earlier callback can die and its ID can be reused during emission.
+                key = id(slot)
+                previous = delivered.get(key)
+                if previous is None or previous() is not slot:
+                    delivered[key] = entry if isinstance(entry, ref) else ref(slot)
+                    slot(*args, **kwargs)
+            del slot
+            if index < len(self._slots) and self._slots[index] is entry:
+                index += 1
             else:
-                # Else call it in a standard way. Should be just lambdas at this point
-                slot(*args, **kwargs)
-        for obj, method in self._islots.items():
-            method(obj, *args, **kwargs)
+                index = 0
+        # Snapshot weak references so removal during delivery is safe.
+        for key, connection in tuple(self._islots.items()):
+            receiver, method = connection
+            if self._islots.get(key) is connection and (obj := receiver()) is not None:
+                method(obj, *args, **kwargs)
+                del obj
     def connect(self, slot: Callable) -> None:
         """Connect a callable slot to this signal.
 
@@ -162,8 +191,8 @@ class Signal:
         Storage Note:
             - Regular functions are stored using `weakref.ref` to avoid preventing
               garbage collection if the signal outlives the function's scope.
-            - Instance methods are stored using a `WeakKeyDictionary` mapping the
-              instance (weakly) to the unbound function.
+            - Methods are identified by their receiver and function. Receivers
+              are held weakly.
             - Lambdas and `functools.partial` objects are stored directly, as weak
               references to them are often problematic.
         """
@@ -171,22 +200,24 @@ class Signal:
             raise ValueError(f"Connection to non-callable '{slot.__class__.__name__}' object failed")
         # Verify signatures
         sig = Signature.from_callable(slot).replace(return_annotation=Signature.empty)
-        if str(sig) != str(self._sig):
-            # Check if the difference is only in keyword arguments with defaults.
-            if not self._kw_test(sig):
-                raise ValueError("Callable signature does not match the signal signature")
-        if isinstance(slot, partial) or slot.__name__ == '<lambda>':
-            # If it's a partial or a lambda.
-            if slot not in self._slots:
+        if not _matches(self._sig, sig):
+            raise ValueError("Callable signature does not match the signal signature")
+        if ismethod(slot):
+            key = (id(slot.__self__), id(slot.__func__))
+            if key not in self._islots:
+                _store_weak(self._islots, key, slot.__self__, slot.__func__)
+        elif isinstance(slot, partial) or slot.__name__ == '<lambda>':
+            if not any(entry is slot for entry in self._slots):
                 self._slots.append(slot)
-        elif ismethod(slot):
-            # Check if it's an instance method and store it with the instance as the key
-            self._islots[slot.__self__] = slot.__func__
-        else:
-            # If it's just a function then just store it as a weakref.
-            new_slot_ref = ref(slot)
-            if new_slot_ref not in self._slots:
-                self._slots.append(new_slot_ref)
+        elif ref(slot) not in self._slots:
+            owner = ref(self)
+
+            def discard(dead):
+                if (emitter := owner()) is not None and dead in emitter._slots:
+                    emitter._slots.remove(dead)
+
+            self._slots.append(ref(slot, discard))
+
     def disconnect(self, slot: Callable) -> None:
         """Disconnect a previously connected slot from the signal.
 
@@ -200,20 +231,12 @@ class Signal:
             return
 
         if ismethod(slot):
-            # If it's a method, then find it by its instance
-            self._islots.pop(slot.__self__, None)
-        elif isinstance(slot, partial) or slot.__name__ == '<lambda>':
-            # If it's a partial, a Signal or lambda, try to remove directly
-            try:
-                self._slots.remove(slot)
-            except ValueError:
-                pass
+            self._islots.pop((id(slot.__self__), id(slot.__func__)), None)
         else:
-            # It's probably a function, so try to remove by weakref
-            try:
-                self._slots.remove(ref(slot))
-            except ValueError:
-                pass
+            for index, entry in enumerate(self._slots):
+                if (entry() if isinstance(entry, ref) else entry) is slot:
+                    del self._slots[index]
+                    break
     def clear(self) -> None:
         """Clears the signal of all connected slots.
         """
@@ -246,16 +269,20 @@ class signal: # noqa: N801
     """
     def __init__(self, fget, doc=None):
         self._sig_ = Signature.from_callable(fget)
-        self._map: WeakKeyDictionary[Any, Signal] = WeakKeyDictionary()
+        self._map: dict[int, tuple[ReferenceType, Signal]] = {}
         if doc is None and fget is not None:
             doc = fget.__doc__
         self.__doc__ = doc
     def __get__(self, obj, objtype):
         if obj is None:
             return self
-        if obj not in self._map:
-            self._map[obj] = Signal(self._sig_)
-        return self._map[obj]
+        key = id(obj)
+        entry = self._map.get(key)
+        if entry is None or entry[0]() is not obj:
+            value = Signal(self._sig_)
+            _store_weak(self._map, key, obj, value)
+            return value
+        return entry[1]
     def __set__(self, obj, val):
         raise AttributeError("Can't assign to signal")
     def __delete__(self, obj):
@@ -265,35 +292,32 @@ class _EventSocket:
     """Internal EventSocket handler.
     """
     def __init__(self, slot: Callable | None=None):
-        self._slot: Callable | None = None
-        self._weak: bool | ReferenceType[Callable] = False
-        if slot is not None:
-            if isinstance(slot, partial) or slot.__name__ == '<lambda>':
-                self._slot = slot
-                self._weak = False
-            elif ismethod(slot):
-                self._slot = slot.__func__
-                self._weak = ref(slot.__self__)
-            else:
-                self._slot = ref(slot)
-                self._weak = True
+        self._receiver = None
+        if ismethod(slot):
+            self._receiver = ref(slot.__self__)
+            self._slot = slot.__func__
+        elif slot is None or isinstance(slot, partial) or slot.__name__ == '<lambda>':
+            self._slot = slot
+        else:
+            self._slot = ref(slot)
+
     def __call__(self, *args, **kwargs):
-        if self._slot is not None:
-            if isinstance(self._weak, ref):
-                if (obj := self._weak()):
-                    return self._slot(obj, *args, **kwargs)
-            elif self._weak and (slot := self._slot()):
-                return slot(*args, **kwargs)
-            else:
-                return self._slot(*args, **kwargs)
+        if self._receiver is not None:
+            receiver = self._receiver()
+            if receiver is None:
+                return None
+            return self._slot(receiver, *args, **kwargs)
+        slot = self._slot() if isinstance(self._slot, ref) else self._slot
+        if slot is not None:
+            return slot(*args, **kwargs)
+        return None
+
     def is_set(self) -> bool:
-        """Returns True if slot is assigned to eventsocket.
-        """
-        if isinstance(self._weak, ref):
-            return self._weak() is not None
-        if self._weak:
-            return self._slot() is not None
-        return self._slot is not None
+        """Return whether the assigned callback is still alive."""
+        if self._receiver is not None:
+            return self._receiver() is not None
+        return self._slot() is not None if isinstance(self._slot, ref) else self._slot is not None
+
 
 class eventsocket: # noqa: N801
     """Decorator defining a property that holds a single callable slot (like a Delphi event).
@@ -316,7 +340,7 @@ class eventsocket: # noqa: N801
                 # Slots must match (data: dict) -> None
                 pass
 
-            def do_update(self)->:
+            def do_update(self) -> None:
                 data = {'value': 1}
                 self.on_update(data) # Call the assigned handler (or pass if not set)
 
@@ -332,7 +356,7 @@ class eventsocket: # noqa: N801
     Important:
         Signature matching includes parameter names, types, kinds, order, *and* the
         return type annotation. The only exception is that the assigned slot may have
-        extra keyword arguments if they have default values.
+        extra defaulted keyword-capable parameters that preserve existing bindings.
 
     Storage Note:
         Similar to `Signal`, functions and methods are stored using weak references
@@ -342,28 +366,18 @@ class eventsocket: # noqa: N801
     def __init__(self, fget: Callable, doc: str | None=None):
         # Store callable for later signature inspection
         self._callable = fget
-        # Key: instance of class where this eventsocket instance is used to define a property
-        # Value: _EventSocket
-        self._map = WeakKeyDictionary()
+        self._map: dict[int, tuple[ReferenceType, _EventSocket]] = {}
         if doc is None and fget is not None:
             doc = fget.__doc__
         self.__doc__ = doc
-    def _kw_test(self, given: Signature, expected: Signature) -> bool:
-        p = given.parameters
-        result = False
-        for k in set(p).difference(set(expected.parameters)):
-            result = True
-            if p[k].default is Signature.empty:
-                return False
-        return result
     def __get__(self, obj, objtype):
         if obj is None:
             return self
-        return self._map.get(obj, eventsocket._empty)
+        entry = self._map.get(id(obj))
+        return entry[1] if entry is not None and entry[0]() is obj else eventsocket._empty
     def __set__(self, obj, value):
         if value is None:
-            if obj in self._map:
-                del self._map[obj]
+            self._map.pop(id(obj), None)
             return
         if not callable(value):
             raise ValueError(f"Connection to non-callable '{value.__class__.__name__}' object failed")
@@ -374,10 +388,8 @@ class eventsocket: # noqa: N801
                                                         if k.lower() != 'self'])
 
         given_sig = Signature.from_callable(value, eval_str=True)
-        if str(given_sig) != str(expected_sig):
-            # Check if the difference is only in keyword arguments with defaults.
-            if not self._kw_test(given_sig, expected_sig):
-                raise ValueError("Callable signature does not match the event signature")
-        self._map[obj] = _EventSocket(value)
+        if not _matches(expected_sig, given_sig):
+            raise ValueError("Callable signature does not match the event signature")
+        _store_weak(self._map, id(obj), obj, _EventSocket(value))
     def __delete__(self, obj):
         raise AttributeError("Can't delete eventsocket")

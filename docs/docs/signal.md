@@ -22,6 +22,18 @@ This mechanism is provided in two forms:
   `property` (without setter and deleter), where the 'getter' method is used only to define
   the signature required for slots.
 
+Connections belong to the individual sender, even when two senders compare equal.
+You can connect several methods of the same receiver. Connecting the same method
+twice has no additional effect. Passing that method to `disconnect()` removes only
+that connection.
+
+Functions, lambdas and partials run first, followed by methods. Each group uses
+connection order. A function added during function delivery can run immediately.
+Reconnecting a function already called during that emission does not call it twice.
+The method list is taken when method delivery starts. Methods added during that
+phase wait for the next emission. Disconnecting a pending callback skips it.
+An exception stops delivery and propagates to the caller.
+
 **Example:**
 
 ```python
@@ -85,6 +97,11 @@ and return values. Events could be defined only on classes using `eventsocket` d
 that works like builtin `property` (without deleter), where the 'getter' method is used only
 to define the signature required for slot, and 'setter' is used to assign the callable.
 To disconnect the callable from event, simply assign None to the event.
+
+Each component has its own handler. Assigning a new handler replaces the old one.
+If the handler has been collected, `is_set()` returns `False` and calling the event
+returns `None`. A live handler can return any value allowed by the event signature,
+including `False`. Exceptions pass through to the caller.
 
 **Example:**
 
@@ -150,6 +167,24 @@ Event handler returned None
 C3 does something...
 Handlig C3.on_exit()
 ```
+
+### Callback signatures and lifetime
+
+Match the declared parameter names, order, kinds, defaults and annotations.
+Defaults must match in both type and value, so `True` and `1` are distinct.
+Signals ignore return annotations and return values. An eventsocket also checks
+the return annotation. A callback can add optional keyword-capable parameters
+when they preserve every existing argument binding. For example, a callback
+`def handle(value, *, scale=1)` can receive a signal declared with `(value)`.
+An extra positional parameter before `*args` can intercept an argument, and an
+extra named parameter can capture a keyword intended for `**kwargs`.
+
+Keep a reference to an ordinary function or method receiver for as long as it
+should receive calls. Both mechanisms hold these weakly. For a bound method they
+retain the underlying function, even when it was bound dynamically. They retain lambdas and
+`functools.partial` objects strongly. If one captures the sender or component,
+disconnect it explicitly, clear the signal, or assign `None` to the eventsocket
+when tearing down the component.
 
 ## Classes
 
