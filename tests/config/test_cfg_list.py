@@ -734,3 +734,55 @@ def test_single_type_sequence(types):
     assert opt.value == [1, 2]
     with pytest.raises(ValueError):
         opt.set_as_str("invalid")
+
+
+@pytest.mark.parametrize("required", [False, True])
+@pytest.mark.parametrize("default", [None, [9]])
+def test_proto_list_presence(required, default):
+    opt = config.ListOption("x", int, "Numbers", required=required, default=default)
+    # Legacy ConfigProto bytes for option x, with Value.as_string explicitly set.
+    empty = bytes.fromhex("0a070a017812021200")
+    populated = bytes.fromhex("0a0a0a017812051203312c32")
+    opt.load_proto(ConfigProto())
+    assert opt.value == default
+    opt.load_proto(ConfigProto.FromString(empty))
+    assert opt.value == []
+    opt.validate()  # A required ListOption needs a value, which may be an empty list.
+    for wire, expected in [(populated, [1, 2]), (empty, [])]:
+        opt.load_proto(ConfigProto.FromString(wire))
+        assert opt.value == expected
+        saved = ConfigProto()
+        opt.save_proto(saved)
+        assert saved.SerializeToString() == wire
+    opt.clear()
+    assert opt.value == default
+
+
+def test_none_and_blank_list_overlays():
+    source = config.ListOption("x", int, "Numbers", default=[9])
+    source.value = None
+    payload = ConfigProto()
+    source.save_proto(payload)
+    assert "x" not in payload.options
+    target = config.ListOption("x", int, "Numbers")
+    target.value = [3]
+    target.load_proto(payload)
+    assert target.value == [3]
+    parser = ConfigParser()
+    parser.read_string("[test]\nx = ")
+    target.load_config(parser, "test")
+    assert target.value == [3]
+    payload.options["x"].as_string = "  "
+    target.load_proto(payload)
+    assert target.value == [3]
+
+
+def test_explicit_list_separator_preserves_commas():
+    opt = config.ListOption("x", str, "Names", separator=";")
+    opt.value = ["a,b", "c"]
+    message = ConfigProto()
+    opt.save_proto(message)
+    assert message.options["x"].as_string == "a,b;c"
+    opt.clear()
+    opt.load_proto(message)
+    assert opt.value == ["a,b", "c"]

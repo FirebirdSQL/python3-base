@@ -681,3 +681,91 @@ def test_plain_template_and_selected_persistence(monkeypatch):
         service.token.value = token
         text = "".join(opt.get_config(plain=True) for opt in service.options if opt.name == "host")
         assert text == "host = example\n"
+
+
+def test_restore_empty_registration_snapshot():
+    # Mirror DriverConfig's save, register and restore sequence without a driver dependency.
+    root = config.Config("driver")
+    root.servers = config.ConfigListOption("servers", DbConfig, "Servers")
+    root.databases = config.ConfigListOption("databases", DbConfig, "Databases")
+    snapshot = ConfigProto()
+    root.save_proto(snapshot)
+    for option in root.options:
+        assert snapshot.options[option.name].HasField("as_string")
+        assert snapshot.options[option.name].as_string == ""
+        option.value.append(DbConfig(option.name + "-temporary"))
+    root.load_proto(ConfigProto.FromString(snapshot.SerializeToString()))
+    assert root.servers.value == root.databases.value == []
+    assert root.configs == []
+
+
+def test_section_list_overlay_and_validation():
+    root = config.Config("root")
+    root.x = config.ConfigListOption("x", DbConfig, "Databases", required=True)
+    child = DbConfig("db")
+    child.database.value = "original"
+    root.x.value = [child]
+    parser = ConfigParser()
+    parser.read_string("[root]\nx =\n[db]\nuser = alice")
+    root.load_config(parser)
+    assert root.x.value == [child]
+    assert child.user.value == "alice"
+    overlay = ConfigProto()
+    overlay.configs["db"].options["database"].as_string = "updated"
+    root.load_proto(overlay)
+    assert root.x.value == [child]
+    assert child.database.value == "updated"
+    root.validate()
+
+    overlay.options["x"].as_string = ""
+    overlay.configs["db"].options["database"].as_string = "stale"
+    root.load_proto(overlay)
+    assert root.x.value == []
+    assert child.database.value == "updated"
+    with pytest.raises(Error, match="required option 'x'"):
+        root.validate()
+
+
+def test_section_list_legacy_payload():
+    opt = config.ConfigListOption("x", DbConfig, "Databases")
+    opt.load_proto(ConfigProto.FromString(bytes.fromhex("0a0a0a017812051203612c62")))
+    assert [item.name for item in opt.value] == ["a", "b"]
+    empty = bytes.fromhex("0a070a017812021200")
+    opt.load_proto(ConfigProto.FromString(empty))
+    assert opt.value == []
+    opt.value = [DbConfig("other")]
+    opt.value = None
+    message = ConfigProto()
+    opt.save_proto(message)
+    assert message.SerializeToString() == empty
+
+
+def test_explicit_section_separator_preserves_nested_values():
+    root = config.Config("root")
+    root.dbs = config.ConfigListOption("dbs", DbConfig, "Databases", separator=";")
+    child = DbConfig("a,b")
+    child.database.value = "original"
+    root.dbs.value = [child, DbConfig("c")]
+    message = ConfigProto()
+    root.save_proto(message)
+    assert message.options["dbs"].as_string == "a,b;c"
+    root.clear()
+    root.load_proto(message)
+    assert [item.name for item in root.dbs.value] == ["a,b", "c"]
+    assert root.dbs.value[0].database.value == "original"
+
+
+def test_nested_empty_list_overrides_default_and_current_value():
+    root = config.Config("root")
+    child = config.Config("child")
+    child.ids = config.ListOption("ids", int, "IDs", default=[7])
+    root.section = config.ConfigOption("section", child, "Section", default="child")
+    message = ConfigProto()
+    message.configs["child"].options["ids"].as_string = ""
+    root.load_proto(message)
+    assert child.ids.value == []
+    child.ids.value = [8]
+    root.load_proto(message)
+    assert child.ids.value == []
+    root.clear()
+    assert child.ids.value == [7]

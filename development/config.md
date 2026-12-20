@@ -35,6 +35,14 @@ output modes include commented defaults, so select safe options before persistin
 via `ConfigProto`; `proto/config.proto` defines its `Value` oneof and nested configuration
 maps. Preserve field numbering and existing value meanings when changing this format.
 
+For both list options, check the option map entry and the `as_string` oneof before
+interpreting the value. Absence preserves the destination. An explicitly empty string
+replaces the list with `[]` before child discovery. Keep that distinction in the protobuf
+readers because blank INI input is ignored. A `ListOption` with value `None` skips
+writing, while a `ConfigListOption` always writes its list of names. Test both fresh
+and populated targets with legacy bytes. Lists and dataclass fields share unescaped
+delimited text. Preserve the separator rules for existing payloads.
+
 Tests are split by option type and feature, with common parser/protobuf fixtures in
 `tests/config/conftest.py`. For a change to an option, verify defaults, required/invalid
 values, string/INI round trips, and protobuf round trips where applicable. Directory behavior

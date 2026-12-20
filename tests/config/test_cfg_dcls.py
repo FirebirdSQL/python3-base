@@ -448,3 +448,14 @@ complex_option = label:Test, count:123, status:RUNNING
     # Or if 'fields' dict refers to a field not in the dataclass
     with pytest.raises(ValueError, match="Unknown data field 'non_field'"):
         opt.set_as_str("label:X, non_field:Y")
+
+
+def test_explicit_dataclass_separator_preserves_commas_and_colons():
+    opt = config.DataclassOption("x", SimpleDataclass, "Record", separator=";")
+    opt.value = SimpleDataclass("a,b:c")
+    message = ConfigProto()
+    opt.save_proto(message)
+    assert message.options["x"].as_string.startswith("name:a,b:c;")
+    opt.clear()
+    opt.load_proto(message)
+    assert opt.value == SimpleDataclass("a,b:c")

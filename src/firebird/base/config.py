@@ -1929,7 +1929,8 @@ class ListOption(Option[list]):
         self._check_value(value)
         self._value = None if value is None else list(value)
     def load_proto(self, proto: ConfigProto) -> None:
-        """Deserialize value from `ConfigProto` message.
+        """Load a list from `ConfigProto`. An absent option leaves the list unchanged.
+        An explicit empty string represents an empty list, unlike blank INI input.
 
         Arguments:
             proto: Protobuf message that may contains options value.
@@ -1940,10 +1941,12 @@ class ListOption(Option[list]):
         """
         if self.name in proto.options:
             opt = proto.options[self.name]
-            if opt.HasField('as_string'):
-                self.set_as_str(opt.as_string)
-            else:
+            if not opt.HasField('as_string'):
                 raise TypeError(f"Wrong value type: {opt.WhichOneof('kind')[3:]}")
+            if opt.as_string == '':
+                self.set_value([])
+            else:
+                self.set_as_str(opt.as_string)
     def save_proto(self, proto: ConfigProto) -> None:
         """Serialize value into `ConfigProto` message.
 
@@ -2545,7 +2548,8 @@ class ConfigListOption(Option[list]):
 
         Raises:
             TypeError: If `value` is not a list or contains items of the wrong type.
-            ValueError: If `value` is None or empty and the option is required.
+            ValueError: If `value` is None and the option is required. An empty list
+                is checked by `validate()`.
         """
         self._check_value(value)
         if value is None:
@@ -2553,13 +2557,17 @@ class ConfigListOption(Option[list]):
         else:
             self._value = list(value)
     def load_proto(self, proto: ConfigProto) -> None:
-        """Deserialize list of section names from `proto.options[self.name].as_string`."""
+        """Load section names from `ConfigProto`. An absent option preserves the current
+        children. An explicit empty string removes all children before traversal.
+        """
         if self.name in proto.options:
             opt = proto.options[self.name]
-            if opt.HasField('as_string'):
-                self.set_as_str(opt.as_string)
-            else:
+            if not opt.HasField('as_string'):
                 raise TypeError(f"Wrong value type: {opt.WhichOneof('kind')[3:]}")
+            if opt.as_string == '':
+                self.set_value([])
+            else:
+                self.set_as_str(opt.as_string)
     def save_proto(self, proto: ConfigProto) -> None:
         """Serialize list of section names into `proto.options[self.name].as_string`."""
         result = [i.name for i in self._value]

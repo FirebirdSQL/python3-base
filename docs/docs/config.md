@@ -313,13 +313,52 @@ message ConfigProto {
     ```
 
 !!! important
-    Although `Option` also provides methods `Config.save_proto()` and `Config.load_proto()`
-    to transfer option value in/out ConfigProto message, you should always use methods
-    on `Config` instance because option's serialization may relly on `Config` instance that
-    owns them.
+    Use `Config.save_proto()` and `Config.load_proto()` to transfer a hierarchy.
+    A `ConfigListOption` stores only the section names. The parent configuration
+    saves and loads the contents of those sections.
 
     See Also:
         [ConfigOption][firebird.base.config.ConfigOption], [ConfigListOption][firebird.base.config.ConfigListOption]
+
+### List overlays and snapshots
+
+For a snapshot, save into a fresh `ConfigProto`. Loading applies an overlay.
+For both `ListOption` and `ConfigListOption`, the result depends on what the
+message contains.
+
+| Input | Effect on the destination |
+| --- | --- |
+| No entry for the option | Keep the current list or initial value. Existing children can still receive updates from matching sections. |
+| Explicit `as_string = ""` | Replace the list with `[]`, even when it has a nonempty default. Detached children receive no updates. |
+| Nonempty list of items or names | Replace the list with the parsed items. Load matching sections into the newly created children. |
+
+An optional `ListOption` set to `None` writes no entry. Loading that message
+will leave any existing destination value in place. Assign `[]` to explicitly
+clear the destination on load. An optional `ConfigListOption` turns `None`
+into `[]` and saves an explicit empty string. A required `ListOption` accepts
+`[]` as a value. A required `ConfigListOption` must be nonempty when you call
+`validate()`. Blank INI values still leave both kinds of list unchanged.
+
+### Delimited values
+
+`ListOption`, `ConfigListOption` and `DataclassOption` use delimited text in
+both INI and protobuf. With no explicit separator, the writer joins items with
+commas, switching to newlines when the combined item text exceeds 80 characters.
+The reader splits on newlines if present, otherwise on commas. There is no
+quoting or escaping. In particular:
+
+- A single string or section name `a,b` can be read as two items. The resulting
+  section names will no longer match a nested section named `a,b`.
+- Empty tokens are skipped and surrounding whitespace is stripped. A single
+  empty string in a list of strings has the same protobuf representation as `[]`.
+- Dataclass fields use `name:value`. A further colon in the value is preserved,
+  but a list separator can start another field or cause a parsing error.
+
+When defining a format, choose an explicit separator absent from the encoded
+items, such as `separator=";"` for names containing commas. Configure both
+ends identically. Changing the separator for existing data can change its
+meaning. If no separator is safe, this format cannot reliably carry arbitrary
+values. An ambiguous stored string alone cannot recover the original boundaries.
 
 ## Constants
 
