@@ -375,9 +375,8 @@ class LoggingManager:
         2. If `agent` is an object:
            - Uses `agent._agent_name_` if defined (converting to string if needed).
            - Otherwise, constructs name as `module.ClassQualname`.
-        3. Applies any agent name mapping defined via `set_agent_mapping` to the
-           name determined in steps 1 or 2.
-        4. Ensures the final result is a string.
+        3. Converts the name to a string.
+        4. Applies any agent name mapping defined via `set_agent_mapping` once.
 
         Example:
             ```
@@ -390,8 +389,8 @@ class LoggingManager:
         if not isinstance(agent, str):
             if not (agent_name := getattr(agent, '_agent_name_', None)):
                 agent_name = f'{agent.__class__.__module__}.{agent.__class__.__qualname__}'
-        agent_name = self._agent_map.get(agent_name, agent_name)
-        return str(agent_name)
+        agent_name = str(agent_name)
+        return self._agent_map.get(agent_name, agent_name)
     def set_agent_mapping(self, agent: str, new_agent: str | None) -> None:
         """Sets or removes the mapping of an agent name to another name.
 
@@ -437,28 +436,29 @@ class LoggingManager:
 
         Important:
             Passing `None` to `agents` removes all agent mappings for specified domain,
-            regardless of `replace` value.
+            regardless of `replace` value. An unknown domain is ignored.
+            An empty iterable creates an empty mapping for a new domain or,
+            with `replace=True`, replaces its current mapping with an empty set.
+            An empty string is a valid domain name.
         """
-        # Remove agents that are already mapped
-        if agents is not None:
-            for agent in set([agents] if isinstance(agents, str) else agents):
-                current_domain = self._agent_domain_map.pop(agent, None)
-                if current_domain:
-                    self._domain_agent_map[current_domain].discard(agent)
-                    if not self._domain_agent_map[current_domain]:
-                        del self._domain_agent_map[current_domain]
-        if (replace or agents is None) and domain in self._domain_agent_map:
-            for agent in self._domain_agent_map[domain]:
+        if agents is None:
+            for agent in self._domain_agent_map.pop(domain, ()):
                 del self._agent_domain_map[agent]
-            if agents is None:
-                del self._domain_agent_map[domain]
-                return
-        if replace or domain not in self._domain_agent_map:
-            self._domain_agent_map[domain] = set()
-        agents = set([agents] if isinstance(agents, str) else agents)
-        self._domain_agent_map[domain].update(agents)
-        for agent in agents:
+            return
+
+        # Materialize before updating either mapping, including one-shot iterables.
+        new_agents = {agents} if isinstance(agents, str) else set(agents)
+        if replace:
+            for agent in self._domain_agent_map.pop(domain, ()):
+                del self._agent_domain_map[agent]
+        for agent in new_agents:
+            current_domain = self._agent_domain_map.get(agent)
+            if current_domain is not None and current_domain != domain:
+                self._domain_agent_map[current_domain].discard(agent)
+                if not self._domain_agent_map[current_domain]:
+                    del self._domain_agent_map[current_domain]
             self._agent_domain_map[agent] = domain
+        self._domain_agent_map.setdefault(domain, set()).update(new_agents)
     def get_domain_mapping(self, domain: str) -> set[str] | None:
         """Returns current agent mapping for domain.
 
@@ -499,7 +499,6 @@ class LoggingManager:
            carrying the `domain`, mapped `topic`, original `agent`, and `agent_name`.
         """
         agent_name = self.get_agent_name(agent)
-        agent_name = self._agent_map.get(agent_name, agent_name)
         domain = self._agent_domain_map.get(agent_name, self.default_domain)
         topic = self._topic_map.get(topic, topic)
         # Get logger

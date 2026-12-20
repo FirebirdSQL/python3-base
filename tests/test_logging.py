@@ -631,3 +631,121 @@ def test_log_record_standard_attributes(caplog):
     assert rec.context == "Context data"
 
     log.logger.removeHandler(caplog.handler)
+
+
+def test_domain_mapping_one_shot_iterables():
+    manager = fblog.LoggingManager()
+
+    class OneShot:
+        def __init__(self, names):
+            self.names = names
+            self.used = False
+
+        def __iter__(self):
+            assert not self.used
+            self.used = True
+            return iter(self.names)
+
+    def verify(expected):
+        assert manager._domain_agent_map == expected
+        assert manager._agent_domain_map == {
+            agent: domain for domain, agents in expected.items() for agent in agents
+        }
+
+    manager.set_domain_mapping("first", OneShot(["a", "a", "b"]))
+    verify({"first": {"a", "b"}})
+    manager.set_domain_mapping("second", (agent for agent in ["a", "c"]))
+    verify({"first": {"b"}, "second": {"a", "c"}})
+    manager.set_domain_mapping("second", OneShot(["d", "b", "b"]), replace=True)
+    verify({"second": {"b", "d"}})
+    manager.set_domain_mapping("second", OneShot(["b", "e"]))
+    verify({"second": {"b", "d", "e"}})
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_domain_removal_and_empty_mapping(replace):
+    manager = fblog.LoggingManager()
+    manager.set_domain_mapping("absent", None, replace=replace)
+    assert manager.get_domain_mapping("absent") is None
+    manager.set_domain_mapping("empty", iter(()), replace=replace)
+    assert manager.get_domain_mapping("empty") == set()
+    manager.set_domain_mapping("empty", "agent")
+    manager.set_domain_mapping("empty", iter(()), replace=replace)
+    assert manager.get_domain_mapping("empty") == (set() if replace else {"agent"})
+    assert manager.get_agent_domain("agent") == (None if replace else "empty")
+    for _ in range(2):
+        manager.set_domain_mapping("empty", None, replace=replace)
+        assert manager.get_domain_mapping("empty") is None
+        assert manager.get_agent_domain("agent") is None
+
+
+def test_move_from_empty_domain():
+    manager = fblog.LoggingManager()
+    manager.default_domain = "fallback"
+    manager.logger_fmt = ["test", fblog.DOMAIN]
+    manager.set_domain_mapping("", ["agent", "other"])
+    assert manager.get_agent_domain("agent") == ""
+    adapter = manager.get_logger("agent")
+    assert adapter.extra["domain"] == ""
+    assert adapter.logger.name == "test"
+    manager.set_domain_mapping("new", "agent")
+    assert manager.get_domain_mapping("") == {"other"}
+    manager.set_domain_mapping("", None)
+    assert manager.get_agent_domain("agent") == "new"
+    assert manager.get_agent_domain("other") is None
+    assert manager.get_domain_mapping("new") == {"agent"}
+    manager.set_domain_mapping("", "agent")
+    assert manager.get_domain_mapping("new") is None
+    manager.set_domain_mapping("new", "agent")
+    assert manager.get_domain_mapping("") is None
+
+
+@pytest.mark.parametrize("agent", ["a", AwareAgentProperty("a"), AwareAgentProperty(123)])
+def test_agent_alias_is_applied_once(agent, caplog):
+    manager = fblog.LoggingManager()
+    manager.logger_fmt = ["single_step", fblog.DOMAIN, fblog.TOPIC]
+    manager.default_domain = "fallback"
+    manager.set_agent_mapping("a", "b")
+    manager.set_agent_mapping("123", "b")
+    manager.set_agent_mapping("b", "c")
+    manager.set_domain_mapping("first", "b")
+    manager.set_domain_mapping("second", "c")
+    manager.set_topic_mapping("db", "sql")
+    manager.set_topic_mapping("sql", "query")
+
+    adapter = manager.get_logger(agent, "db")
+    assert manager.get_agent_name(agent) == adapter.extra["agent"] == "b"
+    assert adapter.agent is agent
+    assert adapter.extra == {"agent": "b", "domain": "first", "topic": "sql"}
+    assert adapter.logger is logging.getLogger("single_step.first.sql")
+    with caplog.at_level(logging.INFO):
+        adapter.info("logged")
+    assert (caplog.records[-1].agent, caplog.records[-1].domain, caplog.records[-1].topic) == (
+        "b", "first", "sql")
+    manager.set_domain_mapping("first", None)
+    assert manager.get_logger(agent, "db").logger is logging.getLogger("single_step.fallback.sql")
+    manager.set_agent_mapping("b", "a")
+    assert manager.get_agent_name("a") == "b"
+    assert manager.get_logger("a").extra["agent"] == "b"
+
+
+def test_alias_mapping_preserves_first_use_context(caplog):
+    manager = fblog.LoggingManager()
+    manager.logger_fmt = ["cached_context"]
+    agent = AwareAgentAttr()
+    agent.log_context = "at creation"
+    manager.set_agent_mapping(agent._agent_name_, "alias")
+    manager.set_agent_mapping("alias", "other")
+    adapter = manager.get_logger(agent)
+    agent.log_context = "first use"
+    with caplog.at_level(logging.INFO):
+        adapter.info("first")
+        agent.log_context = "second use"
+        adapter.info("second")
+        adapter.info("override", extra={"context": "per call"})
+        del adapter.extra["context"]
+        adapter.info("refreshed")
+    assert [r.context for r in caplog.records] == [
+        "first use", "first use", "per call", "second use"]
+    assert all(r.agent == "alias" for r in caplog.records)
+    assert manager.get_logger(agent).logger is adapter.logger

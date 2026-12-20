@@ -119,10 +119,15 @@ empty list by default, which means that `get_logger` function always maps to **r
 
 The `domain` is determined from `agent` passed to `get_logger`. You can use `set_domain_mapping`
 to assign agent identifications to particular domain. The agents that are not assigned to domain
-belong to default domain specifid in `LoggingManager.default_domain`, which is `None` by default.
+belong to the default domain specified in `LoggingManager.default_domain`, which is `None` by default.
+Each agent belongs to at most one domain. Assigning an agent to another domain moves
+its mapping. An empty domain name is valid and contributes no element to the logger name.
+An empty iterable creates an empty mapping for a new domain or clears its members with
+`replace=True`. Passing `None` removes the domain mapping, including when it is already absent.
 
-It's also possible to change agent identification used for logger name mapping porposes to
-different value with `set_agent_mapping` function.
+Use `set_agent_mapping` to assign an alias to an agent name. Both `get_agent_name()`
+and `get_logger()` apply this mapping once. If `a` maps to `b` and `b` maps to `c`,
+the resolved name for `a` is `b`. Domain lookup uses the resolved name.
 
 ### Lazy Formatting Messages
 This module also provides message wrapper classes (`FStrMessage`, `BraceMessage`,
