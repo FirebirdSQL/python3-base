@@ -9,6 +9,14 @@ framework uses `Config` as a nested container and `Option[T]` as the base for ty
 `Config` discovers child options and child configurations assigned as attributes. Options
 carry defaults, required status, validation, string conversion, and serialization behavior.
 
+For validation and reset, each option manages its own value. The parent recurses separately
+into directly embedded configurations. A named section validates its required values even
+when the INI section may be omitted. An unnamed optional child skips validation.
+`ConfigOption.clear()` clears its existing child and restores the default name or an empty
+string. `ConfigListOption.clear()` empties its list, leaving detached children alone.
+For INI and protobuf exchange the parent uses `configs` to visit all three kinds of child.
+Load options before discovering the children so that section references reflect the overlay.
+
 Concrete options cover strings, integers, floats, decimals, booleans, ZMQ addresses, enums,
 flags, UUIDs, MIME types, lists, Python expressions/code/callables, nested configurations
 (`ConfigOption`, `ConfigListOption`), dataclasses, and paths. New options must implement

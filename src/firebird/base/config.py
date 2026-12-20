@@ -746,8 +746,9 @@ class Config:
             - required `ConfigOption` values have a non-empty section name.
             - required `ConfigListOption` values have a non-empty list.
             - all options are defined as instance attributes with the same name as `option.name`.
-            - calls `validate()` on all nested `Config` instances (direct attributes,
-              values of `ConfigOption`, and items in `ConfigListOption`).
+            - validates directly embedded sections, named `ConfigOption` values
+              and all `ConfigListOption` items. An unnamed optional section is inactive.
+              A named section can be optional in the file and still require values.
 
         Raises:
             Error: When any validation constraint is violated.
@@ -756,6 +757,9 @@ class Config:
             option.validate()
             if not hasattr(self, option.name):
                 raise Error(f"Option '{option.name}' is not defined as attribute with the same name")
+        for config in self.__direct_configs():
+            if config.name or not config.optional:
+                config.validate()
     def clear(self, *, to_default: bool=True) -> None:
         """Clears all owned options and options in owned sub-configs.
 
@@ -764,8 +768,11 @@ class Config:
         """
         for option in self.options:
             option.clear(to_default=to_default)
-        for config in self.configs:
+        for config in self.__direct_configs():
             config.clear(to_default=to_default)
+    def __direct_configs(self) -> list[Config]:
+        # ConfigOption and ConfigListOption handle their own validation and reset.
+        return [v for v in vars(self).values() if isinstance(v, Config)]
     def get_description(self) -> str:
         """Configuration description. Can span multiple lines.
 
@@ -820,8 +827,6 @@ class Config:
             Error: If `section` does not exist in `config` and `self.optional` is `False`
                    (unless `section` is `DEFAULTSECT`). Also wraps underlying [ValueError][]
                    or [KeyError][] from option parsing.
-            KeyError: Propagated if an invalid section name is used for a nested config.
-            ValueError: Propagated if an option string cannot be parsed correctly.
         """
         if section is None:
             section = self.name
@@ -867,7 +872,7 @@ class Config:
         return self._name
     @property
     def optional(self) -> bool:
-        """Whether config is optional (False) or mandatory (True) for configuration file
+        """Whether config is optional (True) or mandatory (False) for configuration file
         (see `load_config()` for details).
         """
         return self._optional
@@ -2290,13 +2295,14 @@ class ConfigOption(Option[str]):
         """Clears the option value.
 
         Note:
-           This method calls `Config.clear(to_default)`.
+           This method clears the existing child with the same `to_default` setting.
 
         Arguments:
-            to_default: If True, sets the `Config.name` to default value, else to empty string.
+            to_default: Restore the default section name when True and a default
+                        exists. Otherwise reset the name to the empty string.
         """
         self._value.clear(to_default=to_default)
-        self._value._name = self.default if to_default else ''
+        self._value._name = self.default if to_default and self.default is not None else ''
     def get_formatted(self) -> str:
         """Return value formatted for use in config file.
 

@@ -451,6 +451,111 @@ def test_get_config(conf: ConfigParser):
     assert "[db-two]" in plain_config_str
 
 
+def test_validate_direct_descendants():
+    root = config.Config('root')
+    root.group = config.Config('group')
+    root.group.db = DbConfig('db')
+    with pytest.raises(Error, match="Missing value for required option 'database'"):
+        root.validate()
+    root.group.db.database.value = 'example.fdb'
+    root.validate()
+
+
+def test_nested_validation_and_clear_ownership():
+    class CountingConfig(config.Config):
+        def __init__(self, name):
+            super().__init__(name)
+            self.validations = 0
+            self.clears = 0
+
+        def validate(self):
+            self.validations += 1
+            super().validate()
+
+        def clear(self, *, to_default=True):
+            self.clears += 1
+            super().clear(to_default=to_default)
+
+    root = config.Config('root')
+    root.direct = CountingConfig('direct')
+    root.named = config.ConfigOption('named', CountingConfig('named-db'), 'Named database')
+    root.named.value.child = CountingConfig('child')
+    root.group = config.ConfigListOption('group', CountingConfig, 'Database group')
+    root.group.set_as_str('first,second')
+    owned = [root.direct, root.named.value, root.named.value.child]
+    listed = list(root.group.value)
+    root.validate()
+    assert [child.validations for child in owned + listed] == [1, 1, 1, 1, 1]
+    root.clear()
+    assert [child.clears for child in owned] == [1, 1, 1]
+    assert root.group.value == []
+    assert [child.clears for child in listed] == [0, 0]
+
+
+@pytest.mark.parametrize("required", [False, True])
+@pytest.mark.parametrize("default,to_default,expected", [
+    (None, True, ''), ('original', True, 'original'), ('original', False, ''),
+])
+def test_config_option_reset(required, default, to_default, expected):
+    root = config.Config('root')
+    child = DbConfig('initial')
+    root.db = config.ConfigOption('db', child, 'Database', required=required, default=default)
+    root.db.set_as_str('changed')
+    child.database.value = 'changed.fdb'
+    child.user.value = 'changed'
+    root.clear(to_default=to_default)
+    assert root.db.value is child
+    assert root.db.get_as_str() == child.name == expected
+    assert child.database.value is None
+    assert child.user.value == ('SYSDBA' if to_default else None)
+    if expected or required:
+        missing = 'database' if expected else 'db'
+        with pytest.raises(Error, match=f"Missing value for required option '{missing}'"):
+            root.validate()
+    else:
+        root.validate()
+        assert root.get_config(plain=True) == '[root]\ndb = \n'
+    proto = ConfigProto()
+    root.save_proto(proto)
+    assert proto.options['db'].as_string == expected
+    root.db.set_as_str('temporary')
+    root.load_proto(proto)
+    assert child.name == expected
+
+
+def test_optional_sections_and_overlay():
+    root = config.Config('root')
+    root.fixed = DbConfig('fixed', optional=True)
+    root.inactive = DbConfig('', optional=True)
+    root.named = config.ConfigOption('named', DbConfig(''), 'Database')
+    parser = ConfigParser()
+    parser.read_string('[root]\nnamed = other\n[fixed]\ndatabase = first\n[other]\ndatabase = second')
+    root.load_config(parser)
+    root.validate()
+    overlay = ConfigParser()
+    overlay.read_string('[root]\n')
+    root.load_config(overlay)
+    root.load_proto(ConfigProto())
+    root.validate()
+    assert root.fixed.database.value == 'first'
+    assert root.named.value.database.value == 'second'
+    root.fixed.database.clear()
+    with pytest.raises(Error, match="Missing value for required option 'database'"):
+        root.validate()
+
+
+def test_config_list_validates_each_child():
+    root = config.Config('root')
+    root.group = config.ConfigListOption('group', DbConfig, 'Database group')
+    root.validate()
+    root.group.set_as_str('first,second')
+    root.group.value[0].database.value = 'first.fdb'
+    with pytest.raises(Error, match="Missing value for required option 'database'"):
+        root.validate()
+    root.group.value[1].database.value = 'second.fdb'
+    root.validate()
+
+
 def test_validate_subconfig_failure(conf: ConfigParser):
     """Tests that Config.validate fails if a nested config fails validation."""
     cfg = SimpleConfig()
@@ -471,15 +576,17 @@ def test_get_description_fallback():
     assert cfg.get_description() == "Config class with docstring but no explicit description."
 
 def test_load_config_missing_required_section(conf: ConfigParser):
-    """Tests Error when load_config points a required ConfigOption to a missing section."""
-    # main_db ConfigOption *itself* is required (as it's not optional)
-    cfg = SimpleConfig()
-    cfg.load_config(conf, PRESENT_S)
-
-    # Load from a config that specifies a section name, but that section doesn't exist
     with pytest.raises(Error, match="Configuration error: section 'missing_req_section_cfg' not found!"):
-        # The error occurs when SimpleConfig tries to load the *target* section 'non-existent-section'
-        cfg.load_config(conf, "missing_req_section_cfg")
+        SimpleConfig().load_config(conf, "missing_req_section_cfg")
+
+
+def test_load_config_missing_required_child_section():
+    root = config.Config('root')
+    root.db = config.ConfigOption('db', DbConfig(''), 'Database', required=True)
+    parser = ConfigParser()
+    parser.read_string('[root]\ndb = missing')
+    with pytest.raises(Error, match="Configuration error: section 'missing' not found!"):
+        root.load_config(parser)
 
 
 def test_config_option_required(conf: ConfigParser):
