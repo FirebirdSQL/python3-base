@@ -35,6 +35,8 @@
 
 from __future__ import annotations
 
+import gc
+import weakref
 from enum import Enum, auto
 from typing import Protocol
 
@@ -42,7 +44,7 @@ import pytest
 
 # Assuming hooks.py is importable as below
 from firebird.base.hooks import Hook, HookFlag, HookManager, hook_manager
-from firebird.base.types import ANY
+from firebird.base.types import ANY, Distinct
 
 # --- Test Setup & Fixtures ---
 
@@ -155,9 +157,12 @@ def output() -> Output:
     return Output()
 
 @pytest.fixture(autouse=True)
-def manager() -> HookManager:
-    """Provides the global hook_manager and ensures it's reset before each test."""
-    hook_manager.reset()
+def manager(monkeypatch) -> HookManager:
+    """Keep process-wide registrations, including driver initialization hooks, intact."""
+    monkeypatch.setattr(hook_manager, "hooks", type(hook_manager.hooks)())
+    monkeypatch.setattr(hook_manager, "obj_map", type(hook_manager.obj_map)())
+    monkeypatch.setattr(hook_manager, "hookables", {})
+    monkeypatch.setattr(hook_manager, "flags", HookFlag.NONE)
     # Basic registration needed for many tests
     hook_manager.register_class(MyHookable, MyEvents)
     return hook_manager
@@ -559,3 +564,180 @@ def test_any_source_hook_combines_with_scoped_hooks(output: Output, manager: Hoo
     assert HookFlag.ANY_EVENT not in manager.flags
     assert specific_global_callback in manager.get_callbacks(MyEvents.ACTION, source)
     assert manager.get_callbacks(MyEvents.DELETE, source) == []
+
+
+class EqualSource(Distinct):
+    def get_key(self):
+        return 42
+
+
+class DerivedSource(EqualSource):
+    pass
+
+
+def test_equal_sources_and_registry_keys(manager):
+    manager.register_class(EqualSource, MyEvents)
+    a, b = EqualSource(), EqualSource()
+    assert a == b and hash(a) == hash(b)
+    event = MyEvents.ACTION
+    manager.add_hook(event, a, print)
+    assert manager.get_callbacks(event, b) == []
+    manager.remove_hook(event, b, print)
+    assert manager.get_callbacks(event, a) == [print]
+    manager.add_hook(event, b, print)
+    manager.add_hook(event, b, len)
+    first, second = (event, ANY, a), (event, ANY, b)
+    assert len(manager.hooks) == 2
+    assert manager.hooks[first].instance is a
+    assert manager.hooks.get(second).instance is b
+    assert manager.hooks[first].get_key()[2] is a
+    assert manager.hooks[Hook(*second)] is manager.hooks[second]
+    copied = manager.hooks.copy()
+    assert copied.pop(first).instance is a
+    assert first not in copied and second in copied
+    copied.store(manager.hooks[first])
+    del copied[second]
+    assert copied.popitem(last=False).instance is a
+    manager.remove_hook(event, b, print)
+    assert manager.get_callbacks(event, b) == [len]
+    manager.remove_hook(event, a, print)
+    assert first not in manager.hooks and second in manager.hooks
+    assert manager.flags == HookFlag.INSTANCE
+
+
+def test_explicit_registry_key_owns_its_source(manager):
+    a, b = EqualSource(), EqualSource()
+    event = MyEvents.ACTION
+    hook = Hook(event, ANY, b)
+    manager.hooks[event, ANY, a] = hook
+    source = weakref.ref(a)
+    del a
+    gc.collect()
+    assert source() is not None
+    assert manager.hooks[event, ANY, source()] is hook
+    assert hook.get_key()[2] is b
+    assert (event, ANY, b) not in manager.hooks
+    assert manager.hooks.pop((event, ANY, b), None) is None
+    assert manager.hooks.pop((event, ANY, source())) is hook
+    gc.collect()
+    assert source() is None
+
+
+def test_registry_replacement_keeps_key_until_deletion(manager):
+    a, b = EqualSource(), EqualSource()
+    event = MyEvents.ACTION
+    manager.hooks.store(Hook(event, ANY, a))
+    manager.hooks[event, ANY, a] = Hook(event, ANY, b)
+    manager.hooks[event, ANY, b] = Hook(event, ANY, b)
+    source = weakref.ref(a)
+    del a
+    gc.collect()
+    assert source() is not None
+    assert len(manager.hooks) == 2
+    copied = manager.hooks.copy()
+    del manager.hooks[event, ANY, source()]
+    assert source() is not None
+    assert copied[event, ANY, source()] is not copied[event, ANY, b]
+    assert copied.popitem(last=False) is not copied[event, ANY, b]
+    gc.collect()
+    assert source() is None
+    assert manager.hooks[event, ANY, b].instance is b
+
+
+def test_manager_removes_hook_by_assigned_key(manager):
+    manager.register_class(EqualSource, MyEvents)
+    a, b = EqualSource(), EqualSource()
+    event = MyEvents.ACTION
+    manager.add_hook(event, b, len)
+    manager.hooks[event, ANY, a] = Hook(event, ANY, b, [print])
+    assert manager.get_callbacks(event, a) == [print]
+    manager.remove_hook(event, a, print)
+    assert (event, ANY, a) not in manager.hooks
+    assert manager.get_callbacks(event, b) == [len]
+
+
+def test_weak_names_are_independent(manager):
+    manager.register_class(EqualSource, MyEvents)
+    a, b = EqualSource(), EqualSource()
+    manager.register_name(a, "old")
+    manager.register_name(b, "second")
+    manager.register_name(a, "first")
+    manager.add_hook(ANY, "first", print)
+    manager.add_hook(ANY, "second", len)
+    assert len(manager.obj_map) == 2
+    names = manager.obj_map.copy()
+    assert len(names.keyrefs()) == 2
+    assert names[a] == "first" and names[b] == "second"
+    assert manager.get_callbacks(MyEvents.ACTION, a) == [print]
+    assert manager.get_callbacks(MyEvents.ACTION, b) == [len]
+    gone = weakref.ref(a)
+    del a
+    gc.collect()
+    assert gone() is None
+    assert len(names) == 1
+    assert list(manager.obj_map.items()) == [(b, "second")]
+    assert manager.get_callbacks(MyEvents.ACTION, b) == [len]
+    assert manager.get_callbacks(MyEvents.ACTION, "first") == [print]
+    manager.register_name(b, "first")
+    assert manager.get_callbacks(MyEvents.ACTION, b) == [print]
+    assert names[b] == "second"
+    manager.remove_all_hooks()
+    assert manager.obj_map[b] == "first"
+    assert EqualSource in manager.hookables
+    manager.reset()
+    assert not manager.obj_map and not manager.hookables
+
+
+def test_equal_instances_wildcards_and_callback_order(manager):
+    manager.register_class(EqualSource, MyEvents)
+    manager.register_class(DerivedSource, {"extra"})
+    a, b = DerivedSource(), DerivedSource()
+    manager.register_name(a, "named")
+    event = MyEvents.ACTION
+    with pytest.raises(ValueError):
+        manager.add_hook("unknown", a, print)
+    callbacks = [lambda i=i: i for i in range(11)]
+    for index, source in enumerate((a, "named", EqualSource, DerivedSource, ANY)):
+        manager.add_hook(ANY, source, callbacks[2 * index + 1])
+        manager.add_hook(event, source, callbacks[2 * index])
+    manager.add_hook(event, a, callbacks[10])
+    assert manager.get_callbacks(event, a) == [callbacks[0], callbacks[10], *callbacks[1:10]]
+    assert manager.get_callbacks(event, b) == callbacks[4:10]
+    assert manager.get_callbacks(MyEvents.DELETE, b) == callbacks[5:10:2]
+    manager.remove_hook(ANY, b, callbacks[1])
+    assert manager.get_callbacks("extra", a) == callbacks[1:10:2]
+
+
+@pytest.mark.parametrize("operation", ["remove_hook", "remove_all_hooks", "reset"])
+def test_source_and_callback_lifetime(manager, operation):
+    manager.register_class(EqualSource, MyEvents)
+    source = EqualSource()
+    receiver = MyHook(Output(), "receiver")
+    manager.register_name(source, "source")
+    manager.add_hook(MyEvents.ACTION, source, receiver.callback)
+    source_ref, receiver_ref = weakref.ref(source), weakref.ref(receiver)
+    del source, receiver
+    gc.collect()
+    assert source_ref() is not None and receiver_ref() is not None
+    if operation == "remove_hook":
+        manager.remove_hook(MyEvents.ACTION, source_ref(), receiver_ref().callback)
+    else:
+        getattr(manager, operation)()
+    gc.collect()
+    assert source_ref() is None and receiver_ref() is None
+    assert not manager.obj_map and not manager.hooks
+    assert manager.flags == HookFlag.NONE
+
+
+def test_unhashable_source(manager):
+    class Source:
+        __hash__ = None
+
+    manager.register_class(Source, MyEvents)
+    source = Source()
+    manager.register_name(source, "named")
+    manager.add_hook(ANY, source, print)
+    manager.add_hook(MyEvents.ACTION, "named", len)
+    assert manager.get_callbacks(MyEvents.ACTION, source) == [print, len]
+    manager.remove_hook(ANY, source, print)
+    assert manager.get_callbacks(MyEvents.ACTION, source) == [len]

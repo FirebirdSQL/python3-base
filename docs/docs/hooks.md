@@ -35,6 +35,23 @@ The architecture supports multiple usage strategies:
 * It's possible to register callback to [ANY][firebird.base.types.ANY] event from particular
   source, or particular event from `ANY` source, or even to `ANY` event from `ANY` source.
 
+### Instance identity and lifetime
+
+Use the same object when adding and removing an instance hook. Two objects
+that compare equal can have independent callbacks and names. The manager
+holds an instance-specific source and its callbacks strongly until removal.
+Registering a name alone holds the instance weakly. A hook installed under a
+name stays available if a new object later receives that name.
+
+For an instance, callbacks run in lookup order when the provider iterates the
+returned list. Lookup visits the instance, its name, matching classes in
+registration order, then global hooks. Within each group, callbacks for the
+specific event precede wildcard callbacks. Each list preserves insertion order.
+
+Use `remove_hook()` to release individual subscriptions. `remove_all_hooks()`
+clears callbacks across the process, including any installed at import time.
+`reset()` also clears class registrations and name associations.
+
 ### Example
 
 ```python

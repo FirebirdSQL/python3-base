@@ -41,11 +41,11 @@ objects or classes and execute custom code (callbacks) when those events occur.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass, field
 from enum import Enum, Flag, auto
 from typing import Any, cast
-from weakref import WeakKeyDictionary
+from weakref import ReferenceType, ref
 
 from .collections import Registry
 from .types import ANY, Distinct, Singleton
@@ -73,11 +73,106 @@ class Hook(Distinct):
     callbacks: list[Callable] = field(default_factory=list)
     "A list of callable functions to be executed when the specified event occurs for the specified source."
     def get_key(self) -> Any:
-        """Returns the unique key for this hook registration used by the Registry.
+        """Return the public (event, class, instance/name) tuple.
 
-        The key is a tuple of (event, class, instance/name).
+        The manager's registry compares the instance by identity. Ordinary
+        Python tuples follow the instance's own equality and hashing rules.
         """
         return (self.event, self.cls, self.instance)
+
+
+class _InstanceKey:
+    """Own the key's source independently of the stored Hook."""
+    __slots__ = ('source',)
+
+    def __init__(self, source):
+        self.source = source
+
+    def __hash__(self):
+        return id(self.source)
+
+    def __eq__(self, other):
+        return isinstance(other, _InstanceKey) and self.source is other.source
+
+
+def _index_key(key):
+    """Translate a public hook tuple for identity-based storage."""
+    if isinstance(key, tuple) and len(key) == 3:  # noqa: PLR2004
+        event, cls, source = key
+        if source is not ANY and not isinstance(source, str):
+            return (event, cls, _InstanceKey(source))
+    return key
+
+
+class _HookIndex(dict):
+    """Apply identity semantics at the registry's dictionary boundary."""
+    def __getitem__(self, key):
+        return super().__getitem__(_index_key(key))
+    def __setitem__(self, key, value):
+        super().__setitem__(_index_key(key), value)
+    def __delitem__(self, key):
+        super().__delitem__(_index_key(key))
+    def __contains__(self, key):
+        return super().__contains__(_index_key(key))
+    def get(self, key, default=None):
+        return super().get(_index_key(key), default)
+    def pop(self, key, *args):
+        return super().pop(_index_key(key), *args)
+
+
+class _HookRegistry(Registry):
+    """Keep raw tuple and Hook lookups consistent, including on registry copies."""
+    def __init__(self, data=None):
+        if isinstance(data, _HookRegistry):
+            self._reg = _HookIndex(data._reg)
+        else:
+            self._reg = _HookIndex()
+            if data:
+                self.update(data)
+    def popitem(self, *, last: bool=True) -> Distinct:
+        if last or not self._reg:
+            return super().popitem(last=last)
+        # FIFO removal must use the stored index key, even after explicit assignment.
+        return dict.pop(self._reg, next(iter(self._reg)))
+
+
+class _InstanceNames(MutableMapping):
+    """Weakly associate names with instances, independently of value equality."""
+    def __init__(self):
+        self._entries: dict[int, tuple[ReferenceType, str]] = {}
+    def __len__(self):
+        return len(self._entries)
+    def __iter__(self):
+        for owner, _ in tuple(self._entries.values()):
+            if (instance := owner()) is not None:
+                yield instance
+    def __getitem__(self, instance):
+        entry = self._entries.get(id(instance))
+        if entry is None or entry[0]() is not instance:
+            raise KeyError(instance)
+        return entry[1]
+    def __setitem__(self, instance, name):
+        key = id(instance)
+
+        def discard(dead):
+            entry = self._entries.get(key)
+            if entry is not None and entry[0] is dead:
+                del self._entries[key]
+
+        self._entries[key] = (ref(instance, discard), name)
+    def __delitem__(self, instance):
+        del self._entries[id(instance)]
+    def clear(self):
+        self._entries.clear()
+    def copy(self):
+        """Return an independent weak mapping of the same live instances."""
+        result = _InstanceNames()
+        result.update(self)
+        return result
+    def keyrefs(self):
+        """Return weak references to the registered instances."""
+        return [owner for owner, _ in self._entries.values()]
+
 
 class HookFlag(Flag):
     """Internal flags used by HookManager to optimize callback lookups.
@@ -107,9 +202,9 @@ class HookManager(Singleton):
     remove, and retrieve callbacks based on event and source specifications.
     """
     def __init__(self):
-        self.obj_map: WeakKeyDictionary[Any, str] = WeakKeyDictionary()
+        self.obj_map: MutableMapping[Any, str] = _InstanceNames()
         self.hookables: dict[type, set[Any]] = {}
-        self.hooks: Registry = Registry()
+        self.hooks: Registry = _HookRegistry()
         self.flags: HookFlag = HookFlag.NONE
     def _update_flags(self, event: Any, cls: type, obj: Any) -> None:
         if event is ANY:
@@ -148,8 +243,9 @@ class HookManager(Singleton):
     def register_name(self, instance: Any, name: str) -> None:
         """Associate a unique string name with an instance of a hookable class.
 
-        This allows registering hooks specifically for this named instance using
-        the name string as the `source`.
+        The association is weak and specific to this instance. Registering a
+        name again for the same object replaces its previous association.
+        Hooks registered under a string remain installed when the object dies.
 
         Arguments:
             instance: An instance of a class previously registered via `register_class`.
@@ -180,6 +276,9 @@ class HookManager(Singleton):
             callback: The function or method to be called when the event occurs.
 
         Important:
+            The manager retains callbacks and direct instance sources strongly
+            until removal. Instance matching uses object identity.
+
             The signature of the `callback` function must match the signature expected
             by the code that *triggers* the event (the event provider). This framework
             does not enforce signature matching; it's the responsibility of the event
@@ -252,7 +351,7 @@ class HookManager(Singleton):
         if hook is not None:
             hook.callbacks.remove(callback)
             if not hook.callbacks:
-                self.hooks.remove(hook)
+                del self.hooks[key]
                 self.flags = HookFlag.NONE
                 for h in self.hooks:
                     self._update_flags(h.event, h.cls, h.instance)
@@ -287,26 +386,11 @@ class HookManager(Singleton):
                        as event triggers typically originate from a specific source.
 
         Returns:
-            A list of `Callable` objects. The order reflects the lookup process but
-            is not guaranteed between different calls or manager states.
-
-        Lookup Logic:
-            The returned list aggregates callbacks from registrations matching:
-
-            1. Specific Instance: Hooks registered for (`event`, `ANY`, `source` instance).
-            2. Specific Name: Hooks for (`event`, `ANY`, `source` name) if `source` instance
-               has a registered name.
-            3. Specific Class: Hooks for (`event`, `cls`, `ANY`) for every class `cls` in
-               the `source` instance's Method Resolution Order (MRO) that is registered.
-            4. ANY Event on Instance: Hooks for (`ANY`, `ANY`, `source` instance).
-            5. ANY Event on Name: Hooks for (`ANY`, `ANY`, `source` name`) if applicable.
-            6. ANY Event on Class: Hooks for (`ANY`, `cls`, `ANY`) for applicable classes `cls`
-               in the MRO.
-            7. ANY Source: Hooks for (`event`, `ANY`, `ANY`) and (`ANY`, `ANY`, `ANY`).
-
-        Note:
-           If `source` is a class or name directly, only relevant parts of the
-           above logic apply.
+            A new list of callbacks. For an instance, lookup visits the exact
+            object, its registered name, and matching classes in registration
+            order. A class or name supplied directly selects that class or name.
+            Global hooks follow. Each group contributes the specific event
+            before the wildcard event, in callback registration order.
         """
         result: list[Callable] = []
         hook: Hook | None
@@ -324,21 +408,12 @@ class HookManager(Singleton):
                     result.extend(cast(Hook, hook).callbacks)
         else:
             if HookFlag.INSTANCE in self.flags:
-                try:
-                    hash(source)
-                except TypeError:
-                    pass # An unhashable source cannot have an instance-specific hook.
-                else:
-                    if (hook := self.hooks.get((event, ANY, source))) is not None:
-                        result.extend(cast(Hook, hook).callbacks)
-                    if HookFlag.ANY_EVENT in self.flags and (hook := self.hooks.get((ANY, ANY, source))) is not None:
-                        result.extend(cast(Hook, hook).callbacks)
+                if (hook := self.hooks.get((event, ANY, source))) is not None:
+                    result.extend(cast(Hook, hook).callbacks)
+                if HookFlag.ANY_EVENT in self.flags and (hook := self.hooks.get((ANY, ANY, source))) is not None:
+                    result.extend(cast(Hook, hook).callbacks)
             if HookFlag.NAME in self.flags:
-                try:
-                    name = self.obj_map.get(source)
-                except TypeError:
-                    name = None # The source cannot be a weak key and has no registered name.
-                if name is not None:
+                if (name := self.obj_map.get(source)) is not None:
                     if (hook := self.hooks.get((event, ANY, name))) is not None:
                         result.extend(cast(Hook, hook).callbacks)
                     if HookFlag.ANY_EVENT in self.flags and (hook := self.hooks.get((ANY, ANY, name))) is not None:
