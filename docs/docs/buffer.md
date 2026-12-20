@@ -26,9 +26,32 @@ assert bytes(buffer.read(2)) == b"OK"
 assert buffer.pos == 4
 ```
 
-`get_raw()` returns the storage content as bytes or a bytearray regardless of the
-chosen buffer factory. A buffer's capacity may exceed the amount of data written,
-so use `pos` to track where the next read or write takes place.
+### Storage and copies
+
+`get_raw()` exposes the full capacity, including any unwritten space.
+
+| Factory | `get_raw()` | `read()` and `read_bytes()` |
+| --- | --- | --- |
+| `BytesBufferFactory` (default) | Live `bytearray` | `bytearray` copy |
+| `CTypesBufferFactory` | Immutable `bytes` snapshot | `bytes` copy |
+
+With the default factory, changes to the returned array affect the buffer and
+vice versa. Use `bytes(buffer.get_raw())` for a snapshot with either factory.
+Resizing replaces the underlying storage, including when a write grows the
+buffer. Reacquire `buffer.raw` or the live array after resizing. Old references
+still point to the previous allocation.
+
+### String lengths and end of data
+
+Pascal strings use a one-byte length prefix. Sized strings use two bytes in
+the buffer's byte order. Both lengths count encoded bytes, so UTF-8 `"é"`
+has length two in either format.
+
+`read_string()` consumes a terminating NUL if present. If none is found, it
+decodes the remaining bytes and leaves `pos` at `buffer_size + 1`. At or past
+capacity, `read()` returns an empty slice without moving `pos`. An explicit
+nonnegative size still requires the entire range to fit or raises `BufferError`.
+An optional EOF marker affects `is_eof()` and does not limit raw reads.
 
 ## MemoryBuffer
 

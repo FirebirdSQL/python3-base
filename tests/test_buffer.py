@@ -613,6 +613,71 @@ def test_read_string(factory):
     assert buf.pos == 7 # Position after where the null would be
     assert buf.is_eof()
 
+def test_read_remaining_at_and_beyond_end(factory):
+    buf = MemoryBuffer(b"abc", factory=factory)
+    assert buf.read_string() == "abc"
+    assert buf.pos == 4
+    result_type = bytearray if factory is BytesBufferFactory else bytes
+    for size in (-1, -2):
+        result = buf.read(size)
+        assert isinstance(result, result_type) and not result
+        assert buf.pos == 4
+        assert buf.is_eof()
+    for size in (0, 1):
+        with pytest.raises(BufferError, match="Insufficient buffer size"):
+            buf.read(size)
+        assert buf.pos == 4
+    with pytest.raises(BufferError, match="Insufficient buffer size"):
+        buf.read_string()
+    assert buf.pos == 4
+    buf.pos = buf.buffer_size
+    assert buf.read() == buf.read(0) == b""
+    assert buf.pos == 3
+    buf.resize(1)
+    assert buf.read() == b""
+    assert buf.pos == 3
+
+def test_marker_does_not_limit_raw_read(factory):
+    buf = MemoryBuffer(b"\x01AB", factory=factory, eof_marker=1)
+    assert buf.is_eof()
+    assert buf.read() == b"\x01AB"
+    assert buf.pos == 3
+
+@pytest.mark.parametrize("order", [ByteOrder.LITTLE, ByteOrder.BIG])
+def test_string_byte_lengths(factory, order):
+    buf = MemoryBuffer(0, factory=factory, byteorder=order)
+    buf.write_pascal_string("é", encoding="utf-8")
+    buf.write_sized_string("é", encoding="utf-8")
+    data = b"\xc3\xa9"
+    assert buf.get_raw() == b"\x02" + data + (2).to_bytes(2, order.value) + data
+    buf.pos = 0
+    assert buf.read_pascal_string(encoding="utf-8") == "é"
+    assert buf.pos == 3
+    assert buf.read_sized_string(encoding="utf-8") == "é"
+    assert buf.pos == 7
+
+def test_raw_ownership_and_read_copies(factory):
+    buf = MemoryBuffer(b"\x02\x00AB", factory=factory)
+    raw = buf.get_raw()
+    data = buf.read_bytes()
+    buf.pos = 2
+    buf.write(b"XY")
+    assert data == b"AB"
+    if factory is BytesBufferFactory:
+        assert isinstance(data, bytearray)
+        assert raw is buf.raw
+        assert raw[2:] == b"XY"
+    else:
+        assert isinstance(data, bytes)
+        assert isinstance(raw, bytes)
+        assert raw[2:] == b"AB"
+    storage = buf.raw
+    buf.write(b"Z")  # Grow beyond capacity.
+    assert buf.raw is not storage
+    assert buf.get_raw() == b"\x02\x00XYZ"
+    buf.clear()
+    assert storage[2:] == b"XY"
+
 def test_read_pascal_string(factory):
     """Tests reading a Pascal-style string (1-byte length prefix)."""
     buf = MemoryBuffer(b"\x06stringAnd another data", factory=factory)

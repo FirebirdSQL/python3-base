@@ -69,7 +69,7 @@ Example:
 
     print(f"Number: {num}")      # Output: Number: 258
     print(f"String: '{s}'")      # Output: String: 'Hi'
-    print(f"Extra bytes: {extra}") # Output: Extra bytes: b'\\n\\x0b'
+    print(f"Extra bytes: {extra}") # Output: Extra bytes: bytearray(b'\\n\\x0b')
     print(f"Final position: {buf.pos}") # Output: Final position: 7
     print(f"Raw buffer: {buf.get_raw()}") # Output: Raw buffer: bytearray(b'\\x02\\x01\\x02Hi\\n\\x0b\\x00\\x00\\x00')
     ```
@@ -77,7 +77,7 @@ Example:
 
 from __future__ import annotations
 
-from ctypes import create_string_buffer, memset
+from ctypes import Array, c_char, create_string_buffer, memset
 from typing import Any, Protocol, runtime_checkable
 
 from .types import UNLIMITED, ByteOrder, Sentinel
@@ -139,7 +139,7 @@ class BytesBufferFactory:
 
             1. If there are more bytes than specified `size`, this function copies only
                `size` bytes into new buffer. The [ctypes.create_string_buffer][] raises
-               an excpetion.
+               an exception.
             2. Unlike [ctypes.create_string_buffer][] when `size` is NOT specified,
                the buffer is NOT made one item larger than its length so that the last
                element in the array is a NUL termination character.
@@ -154,13 +154,13 @@ class BytesBufferFactory:
     def clear(self, buffer: bytearray) -> None:
         """Fills the bytearray buffer with zero bytes."""
         buffer[:] = b'\x00' * len(buffer)
-    def get_raw(self, buffer: Any) -> bytes | bytearray:
+    def get_raw(self, buffer: bytearray) -> bytearray:
         """Returns the `bytearray` buffer itself."""
         return buffer
 
 class CTypesBufferFactory:
     """Buffer factory using [ctypes.create_string_buffer][] (array of `c_char`)."""
-    def create(self, init_or_size: int | bytes, size: int | None=None) -> bytearray:
+    def create(self, init_or_size: int | bytes, size: int | None=None) -> Array[c_char]:
         """This function creates a [ctypes][] mutable character buffer. The returned object
         is an array of [ctypes.c_char][].
 
@@ -175,7 +175,7 @@ class CTypesBufferFactory:
 
             1. If there are more bytes than specified `size`, this function copies only
                `size` bytes into new buffer. The [ctypes.create_string_buffer][] raises
-               an excpetion.
+               an exception.
             2. Unlike [ctypes.create_string_buffer][] when `size` is NOT specified,
                the buffer is NOT made one item larger than its length so that the last
                element in the array is a NUL termination character.
@@ -187,7 +187,7 @@ class CTypesBufferFactory:
         limit = min(len(init_or_size), size)
         buffer[:limit] = init_or_size[:limit]
         return buffer
-    def clear(self, buffer: bytearray, init: int=0) -> None:
+    def clear(self, buffer: Array[c_char], init: int=0) -> None:
         """Fills the ctypes buffer with a specified byte value using `memset`.
 
         Arguments:
@@ -195,8 +195,8 @@ class CTypesBufferFactory:
             init: The byte value to fill with.
         """
         memset(buffer, init, len(buffer))
-    def get_raw(self, buffer: Any) -> bytes | bytearray:
-        """Returns the raw byte content via the buffer's `.raw` attribute."""
+    def get_raw(self, buffer: Array[c_char]) -> bytes:
+        """Returns an immutable snapshot of the buffer's contents."""
         return buffer.raw
 
 def safe_ord(byte: bytes | int) -> int:
@@ -230,12 +230,12 @@ class MemoryBuffer:
                  max_size: int | Sentinel=UNLIMITED, byteorder: ByteOrder=ByteOrder.LITTLE):
         self.factory: BufferFactory = factory()
         "Buffer factory instance used by manager [default: `BytesBufferFactory`]."
-        self.raw: bytearray = self.factory.create(init, size)
+        self.raw: bytearray | Array[c_char] = self.factory.create(init, size)
         """The memory buffer. The actual data type of buffer depends on `buffer factory`,
-        but it must provide direct acces to cells, slices and length like `bytearray`."""
+        but it must provide direct access to cells, slices and length like `bytearray`."""
         self.pos: int = 0
         "Current position in buffer, i.e. the next read/writen byte would be at this position."
-        self.eof_marker: int = eof_marker
+        self.eof_marker: int | None = eof_marker
         "Value that indicates the end of data. Could be None."
         self.max_size: int | Sentinel = max_size
         "The buffer couldn't grow beyond specified number of bytes [default: `UNLIMITED`]."
@@ -287,7 +287,9 @@ class MemoryBuffer:
         depending on the buffer factory used.
 
         Returns:
-            The raw content of the buffer.
+            With `BytesBufferFactory`, the live `bytearray`. With `CTypesBufferFactory`,
+            a `bytes` snapshot. Resizing replaces storage, so reacquire the live
+            array after a resize or a write that grows the buffer.
         """
         return self.factory.get_raw(self.raw)
     def write(self, data: bytes) -> None:
@@ -368,7 +370,7 @@ class MemoryBuffer:
         self.write(value.encode(encoding, errors))
         self.write_byte(0)
     def write_pascal_string(self, value: str, *, encoding: str='ascii', errors: str='strict') -> None:
-        """Write Pascal string (2 byte length followed by data).
+        """Write a Pascal string with a one-byte prefix counting encoded bytes.
 
         Arguments:
             value: The string to write.
@@ -382,7 +384,7 @@ class MemoryBuffer:
         self.write_byte(len(value))
         self.write(value)
     def write_sized_string(self, value: str, *, encoding: str='ascii', errors: str='strict') -> None:
-        """Write sized string (2 byte length followed by data).
+        """Write a sized string with a two-byte prefix counting encoded bytes in `self.byteorder`.
 
         Arguments:
             value: The string to write.
@@ -395,23 +397,25 @@ class MemoryBuffer:
         value = value.encode(encoding, errors)
         self.write_short(len(value))
         self.write(value)
-    def read(self, size: int=-1) -> bytes:
+    def read(self, size: int=-1) -> bytes | bytearray:
         """Read specified number of bytes from current position, or all remaining data.
 
         Advances the position by the number of bytes read.
 
         Arguments:
             size: Number of bytes to read. If negative, reads all data from the
-                  current position to the end of the buffer.
+                  current position to the end of the buffer. At or beyond the end,
+                  a negative size returns an empty slice without moving the cursor.
         Returns:
-           The bytes read.
+           A copy as `bytearray` with `BytesBufferFactory` or `bytes` with `CTypesBufferFactory`.
 
         Raises:
             BufferError: If `size` requests more bytes than available from the current position.
         """
         if size < 0:
-            size = self.buffer_size - self.pos
-        self._check_space(size)
+            size = max(0, self.buffer_size - self.pos)
+        else:
+            self._check_space(size)
         result = self.raw[self.pos: self.pos + size]
         self.pos += size
         return result
@@ -457,7 +461,8 @@ class MemoryBuffer:
     def read_string(self, *, encoding: str='ascii', errors: str='strict') -> str:
         """Read bytes until a null terminator (0x00) is found, decode, and return string.
 
-        Advances the position past the null terminator.
+        Advances past the terminator. If it is absent, decodes the remaining
+        bytes and advances one position beyond the end of the buffer.
 
         Arguments:
             encoding: Encoding to use for decoding.
@@ -467,7 +472,7 @@ class MemoryBuffer:
             The decoded string (excluding the null terminator).
 
         Raises:
-            BufferError: If the end of the buffer is reached before a null terminator.
+            BufferError: If the starting position is already beyond the buffer.
             UnicodeDecodeError: If the read bytes cannot be decoded using `encoding`.
         """
         i = self.pos
@@ -477,7 +482,7 @@ class MemoryBuffer:
         self.pos += 1
         return result
     def read_pascal_string(self, *, encoding: str='ascii', errors: str='strict') -> str:
-        """Read Pascal string (1 byte length followed by string data).
+        """Read a Pascal string prefixed by its encoded byte count (one byte).
 
         Arguments:
             encoding: Encoding to use for decoding.
@@ -492,7 +497,7 @@ class MemoryBuffer:
         """
         return self.read(self.read_byte()).decode(encoding, errors)
     def read_sized_string(self, *, encoding: str='ascii', errors: str='strict') -> str:
-        """Read sized string (2 byte length followed by data).
+        """Read a sized string prefixed by its encoded byte count (two bytes in `self.byteorder`).
 
         Arguments:
             encoding: Encoding to use for decoding.
@@ -509,9 +514,8 @@ class MemoryBuffer:
     def read_bytes(self) -> bytes | bytearray:
         """Read content of binary cluster (2 bytes data length followed by data).
 
-
         Returns:
-            The bytes read.
+            A copy as `bytearray` with `BytesBufferFactory` or `bytes` with `CTypesBufferFactory`.
 
         Raises:
             BufferError: If the end of the buffer is reached before end of data.
