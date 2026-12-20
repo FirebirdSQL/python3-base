@@ -6,6 +6,14 @@ form one ID namespace.
 
 ## Usage and ownership
 
+The backlog is for planned development, not issue tracking. Do not create
+entries for defect correction, behavior-preserving refactoring or routine
+upkeep, even if a repair is complex. Use the direct maintenance procedure in
+[workflow.md](workflow.md); any necessary repair-specific working notes belong
+in Git-ignored scratchpad. Development targets can cover new or extended
+capabilities, strategic engineering and investigations. Preserve existing
+entries and IDs; do not silently reclassify or remove historical records.
+
 - Each target represents one bounded feature, engineering task, or investigation. Detailed
   behavior and acceptance criteria belong in its individual feature or task specification,
   not here. New specifications start under `development/features/` or `development/tasks/`;
@@ -62,7 +70,7 @@ form one ID namespace.
 - `impact ID`: transitive reverse dependencies (active by default; use
   `--include-archive` to include history).
 - `next-id`: next unused numeric ID from active and archived entries, not a reservation.
-- `new`: interactive confirmed creation of an Identified, Not started entry;
+- `new`: interactive confirmed creation of an Identified, Not started development entry;
   optionally creates its linked Draft specification. Does not approve or start work.
 - Add `--json` to read-only commands for structured data; do not parse human tables.
   Queries are advisory only, and readiness is not execution permission.

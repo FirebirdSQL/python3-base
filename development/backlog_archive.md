@@ -8,7 +8,9 @@ the actual SemVer version in `Released in`. Cancelled or superseded items
 retain their last planned version or Unscheduled, with no Released in field.
 Do not treat a calendar date as a release identity.
 
-Do not delete entries that other items depend on. `tools/backlog.py` reads both files, so
+Direct maintenance does not create entries in either register. Preserve existing
+historical records and IDs, including legacy repair entries; any disposition
+requires separate Owner review. Do not delete entries that other items depend on. `tools/backlog.py` reads both files, so
 archived prerequisites remain resolvable.
 
 ## Archived entries

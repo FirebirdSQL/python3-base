@@ -45,10 +45,16 @@ Follow `development/workflow.md` once the Owner approves it. The optional shared
 without it if unavailable. If project instructions
 conflict, stop the affected work and ask the Owner.
 
-- Use `development/backlog.md` and `development/backlog_archive.md` as the target
+- Use `development/backlog.md` and `development/backlog_archive.md` as the development target
   registers. Use the host-side `python tools/backlog.py` (Python 3.11+) or the
   configured Hatch alias for queries and validation. Record authorized transitions
   through confirmed updates, not bypasses.
+- Treat bug fixes, behavior-preserving refactoring and routine upkeep as direct
+  maintenance: no backlog ID, tracked repair specification/report or formal
+  status transition. Use bounded Owner authorization, regression verification,
+  applicable review and acceptance. Keep any repair-specific notes only in
+  Git-ignored scratchpad; code, tests and commit history are the durable record.
+  Escalate ambiguous or changed contracts; do not alter existing target history.
 - Work only on explicitly authorized scope. Specification approval, execution,
   independent acceptance, staging/commit and release are separate decisions.
 - Leave work unstaged and uncommitted unless explicitly authorized. Review actual

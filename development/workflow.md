@@ -6,7 +6,7 @@
 
 ## 1. Purpose and authority
 
-This workflow governs specification-driven, agent-assisted development, not application architecture. The Owner selects and authorizes bounded work. Specification approval, execution authorization, acceptance, commit authorization and release are distinct decisions. A passing test run, recommendation or document status does not authorize the next step. This workflow becomes operative upon explicit Owner approval and integration.
+This workflow governs specification-driven, agent-assisted development and direct maintenance, not application architecture. The Owner selects and authorizes bounded work. Specification approval, execution authorization, acceptance, commit authorization and release are distinct decisions. A passing test run, recommendation or document status does not authorize the next step. This workflow becomes operative upon explicit Owner approval and integration.
 
 ## 2. Roles
 
@@ -22,14 +22,17 @@ Roles attach to activities, not particular tools. The Owner transfers prompts an
 
 Git, the actual worktree, code, tests and installed behavior supply implementation evidence. Approved architecture and bounded feature/task specifications govern intended behavior. Current-state inventories, if established, describe facts at a recorded baseline, not architectural authority. Resolve conflicting instructions with the Owner rather than silently reinterpreting a contract.
 
-- `development/backlog.md` and `backlog_archive.md` own permanent target IDs, scope summaries, classification, priority, release assignment, hard dependencies and planning/execution state. Use the existing backlog tool for targeted extraction and validation.
+- `development/backlog.md` and `backlog_archive.md` plan product/engineering evolution, not individual defects or routine upkeep. They own permanent development target IDs, scope summaries, classification, priority, release assignment, hard dependencies and planning/execution state. Use the existing backlog tool for targeted extraction and validation.
 - `development/features/` and `development/tasks/` hold bounded specifications, decisions, exclusions, acceptance criteria and final acceptance summaries. Use one Markdown list item per header field. Follow the filename and specification path rules in `backlog.md`.
 - `development/archive/features/` and `development/archive/tasks/` retain accepted specifications only after explicitly authorized archival. Backlog archival is independent.
 - Architecture documents, roadmap, release plans and current-state inventories are established as needed; do not assume they exist. Release plans reference backlog IDs rather than duplicating mutable metadata.
-- `development/research/` holds revision-scoped research and complexity reviews with lasting value; use `development/scratchpad/` for release-scoped or otherwise temporary investigations. Record unresolved obligations in the relevant specification or backlog rather than introducing duplicate registers prematurely.
+- `development/research/` holds revision-scoped research and complexity reviews with lasting value; use `development/scratchpad/` for release-scoped or otherwise temporary investigations. Record unresolved development obligations in the relevant specification or backlog rather than introducing duplicate registers prematurely. Defect-specific research/repair documents, if needed, belong only in the Git-ignored scratchpad.
 - `AGENTS.md` defines enforceable agent and environment constraints; this document defines workflow gates. The optional shared `$dev-workflow` skill provides procedures, not authority; contributors can follow these rules without it.
 
 ## 4. State model
+
+The state models below apply to development targets, not maintenance. See
+section 8 for direct maintenance without backlog or specification transitions.
 
 Backlog planning maturity: `Identified → Researching → Defined → Specified → Approved`. Informational stages may be skipped. `Specified` requires an existing linked specification (possibly Draft). `Approved` requires Owner approval of collective scope and at least one linked specification in Approved, In progress, Implemented or Accepted status; other constituent paths may still be proposed. `NOT REQUIRED` is an exceptional Owner-controlled path, not implicit permission.
 
@@ -39,7 +42,7 @@ Specification status: `Draft → Approved → [In progress →] Implemented → 
 
 Use the confirmed backlog update actions (`Approve`, `Start`, `Accept`, `Release`) for corresponding Owner decisions. Do not bypass confirmations. Planning maturity and execution status remain independent. Consult `backlog.md` for exact field semantics.
 
-## 5. Lifecycle
+## 5. Development lifecycle
 
 ### A. Discover and prioritize
 
@@ -71,11 +74,11 @@ Acceptance does not authorize staging or committing. Explicit Owner authorizatio
 
 ### G. Release
 
-A commit is not a release. Obtain separate Owner authorization after applicable regression, compatibility, packaging, documentation and delivery gates. Record actual shipped IDs and accepted limitations. Archive released backlog items only after actual publication/delivery designated by the Owner; retain their final metadata and references.
+A commit is not a release. Obtain separate Owner authorization after applicable regression, compatibility, packaging, documentation and delivery gates. Record actual shipped IDs, if any, and accepted limitations. Maintenance-only releases need no backlog entries; include relevant user-facing changes in normal release records. Archive released backlog items only after actual publication/delivery designated by the Owner; retain their final metadata and references.
 
 ## 6. Handoffs and evidence
 
-Report scope, relevant paths, findings, uncertainty, decisions and next action proportionately. For implementation include exact checks, outcomes and uncommitted source state. For review include criterion-by-criterion evidence and verification limitations. For commits include hash and scope. For architecture/reconciliation include checkout, HEAD, baseline, dirty state, included/excluded paths, governing contracts and classified findings. Do not claim a repository-wide audit for a bounded review. Detailed execution reports belong in the coding conversation; preserve lasting qualifications and final acceptance in repository records.
+Report scope, relevant paths, findings, uncertainty, decisions and next action proportionately. For implementation include exact checks, outcomes and uncommitted source state. For review include criterion-by-criterion evidence and verification limitations. For commits include hash and scope. For architecture/reconciliation include checkout, HEAD, baseline, dirty state, included/excluded paths, governing contracts and classified findings. Do not claim a repository-wide audit for a bounded review. Detailed execution reports belong in the coding conversation. Preserve lasting qualifications and final acceptance in development target records when applicable; for maintenance use code, tests, commit history and optional temporary scratchpad notes, not a tracked acceptance report.
 
 ## 7. Project profile
 
@@ -99,9 +102,46 @@ environment. The helper is independent of the application runtime.
 This project uses the Public installation profile. Review the intended
 disclosure of development artifacts before staging.
 
-## 8. Parallel work and proportionate exceptions
+## 8. Direct maintenance and proportionate exceptions
 
-Parallel research, planning and independent changes are permitted with clear ownership and dependencies. Avoid conflicting edits to contracts, schemas or specifications. Dependency changes require their own appropriate authorization, compatibility review and evidence. Narrow maintenance corrections may proceed on direct Owner instructions without a separate specification; scope, evidence, acceptance and commit boundaries still apply. Investigations deliver evidence, not implicit production implementation. Urgent work may use an explicitly authorized expedited path. Documentation-only tasks use relevant factual/link/build checks, not mechanical application tests. Unrelated failures must be distinguished from introduced failures.
+Development deliberately changes the intended product or engineering capability
+(new features, enhancements, architectural changes and strategic investigations).
+Maintenance restores or preserves an existing intended contract, including bug
+fixes, behavior-preserving refactoring, routine upkeep and factual documentation
+or test corrections. The backlog is not an issue tracker. Maintenance requires
+no backlog ID, task specification or formal status transitions, regardless of
+effort. Do not create tracked defect reports, repair plans, checklists,
+acceptance documents or archive entries.
+
+For maintenance:
+- Obtain a direct bounded Owner assignment; establish checkout, baseline,
+  affected contract and scope. If intended behavior is ambiguous or compatibility
+  is at risk, obtain the Owner decision. A new capability or deliberate contract
+  change is development, not a disguised repair.
+- Reproduce the defect or establish the invariant, implement the authorized
+  correction, add proportionate regression coverage and run relevant checks.
+  Complex repairs may use temporary scratchpad working plans and independently
+  authorized increments; straightforward repairs need no separate document.
+- Report evidence, limitations and compatibility impact, review under the
+  applicable independent review rules and obtain Owner acceptance. No formal
+  backlog or specification update is needed. Stage/commit and release still
+  need explicit authorization.
+- Code, tests and commit history are the durable record. Update enduring
+  architecture/API/user documentation only as needed for its own contract,
+  not to document the defect. Keep any necessary repair-specific notes solely
+  in Git-ignored scratchpad and propose their removal once no longer needed,
+  subject to the retention procedure in section 10.
+- Defects found within a development target's authorized scope can be corrected
+  as part of that target, without a new ID. Report unrelated defects separately;
+  obtain authorization before fixing them.
+
+Do not retroactively erase existing backlog history, change IDs or move tracked
+documents without a separately reviewed Owner decision. A maintenance-only
+release does not require inventing a development target.
+
+### Parallel work
+
+Parallel research, planning and independent changes are permitted with clear ownership and dependencies. Avoid conflicting edits to contracts, schemas or specifications. Dependency changes require their own appropriate authorization, compatibility review and evidence. Investigations deliver evidence, not implicit production implementation. Urgent work may use an explicitly authorized expedited path. Documentation-only tasks use relevant factual/link/build checks, not mechanical application tests. Unrelated failures must be distinguished from introduced failures.
 
 ## 9. Architecture, reconciliation and complexity
 
@@ -128,7 +168,9 @@ evidence, and `scratchpad/` for shared temporary work (group by target/topic
 or release). Retain inactive but useful material under `archive/<category>/`.
 Existing nonconforming files require review, not automatic cleanup. Scratchpad
 contents are Git-ignored by default; temporary sharing does not require
-committing them. Promote only enduring decisions and evidence. Project confidentiality rules
+committing them. Defect-specific documents stay in scratchpad, including
+post-repair review material; do not promote the defect report itself. Promote
+only enduring contracts, decisions and appropriate non-defect evidence. Project confidentiality rules
 apply to all locations. In a public project review intended disclosure of artifacts
 before staging: never include private business, environment, customer or personal data.
 
@@ -137,7 +179,7 @@ contract/specification rather than writing another summary. Temporary artifacts
 need a purpose/target and review trigger; durable evidence needs a revision
 baseline, scope, provenance and relevant limitations. Do not introduce duplicate
 tracking registers. Review temporary artifacts at increment handoff and
-target acceptance/cancellation/supersession, release and periodic retrospective.
+target acceptance/cancellation/supersession, maintenance closure, release and periodic retrospective.
 Release review includes release-scoped scratchpad and proposes disposition
 of material no longer needed.
 Classify Keep active, Consolidate/promote, Archive, Delete candidate or Defer

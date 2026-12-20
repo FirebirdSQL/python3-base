@@ -50,7 +50,7 @@ improving developer experience (DX).
 
 ---
 
-## ⏳ Long-Term Vision & Ideas
+## Long-Term Vision & Ideas
 *Target: Future / Backlog* | *Status: On Hold*
 
 High-level goals that we want to address but haven't scheduled for a specific release yet.
@@ -60,7 +60,7 @@ High-level goals that we want to address but haven't scheduled for a specific re
 
 ---
 
-## 🤝 How to Contribute to the Roadmap
+## How to Contribute to the Roadmap
 We welcome input from the community! If you feel a feature is missing or priorities should be adjusted:
 
 1. Open a **Feature Request** in our Issue Tracker.
