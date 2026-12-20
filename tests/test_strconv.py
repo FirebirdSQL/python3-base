@@ -35,6 +35,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal # Import specific exception
 from enum import Enum, Flag, IntEnum, IntFlag, auto # Added auto
 from uuid import NAMESPACE_OID, UUID, uuid5
@@ -43,10 +44,18 @@ import pytest
 
 # Assuming strconv.py is importable as below
 from firebird.base.strconv import *
+from firebird.base import strconv
+from firebird.base.collections import Registry
 # Assuming necessary types are available
 from firebird.base.types import MIME, ByteOrder, Distinct, PyExpr, ZMQAddress, ZMQDomain # Added Distinct
 
 # --- Test Setup ---
+
+@pytest.fixture(autouse=True)
+def isolated_convertors(monkeypatch):
+    """Keep registrations and mutations of converter entries local to each test."""
+    monkeypatch.setattr(strconv, "_convertors", Registry([replace(c) for c in strconv._convertors]))
+    monkeypatch.setattr(strconv, "_classes", strconv._classes.copy())
 
 class MyCustomType:
     """Dummy class for testing custom convertor registration."""
@@ -130,12 +139,6 @@ def test_register_custom_convertor():
     instance_str = "CUSTOM<hello>"
     assert convert_to_str(instance) == instance_str
     assert convert_from_str(MyCustomType, instance_str) == instance
-
-    # Cleanup (optional, but good practice if tests interfere)
-    # This requires access to the internal registry, which might not be ideal.
-    # If cleanup is essential, strconv might need a 'unregister' function.
-    # For now, assume tests run sufficiently isolated or later tests overwrite.
-
 
 def test_builtin_convertors_registered():
     """Checks that convertors for common built-in types are registered by default."""
@@ -401,11 +404,6 @@ def test_register_class_logic():
     with pytest.raises(TypeError, match="Class 'TempClassForRegister' already registered"):
         register_class(TempClassForRegister)
 
-    # Cleanup (optional, requires internal access or unregister function)
-    # del _classes["TempClassForRegister"]
-    # del _convertors[TempClassForRegister]
-
-
 def test_plain_flag_round_trip():
     class Mode(Flag):
         READ = auto()
@@ -416,3 +414,114 @@ def test_plain_flag_round_trip():
     assert convert_from_str(Mode, "read | WRITE") == both
     with pytest.raises(ValueError):
         convert_from_str(Mode, "other")
+
+
+@pytest.mark.parametrize("cls,value,expected", [
+    (int, "3", 3), (Decimal, "3.14", Decimal("3.14")), (bool, "no", False),
+    (MIME, "text/plain", MIME("text/plain")),
+])
+def test_convert_from_registered_names(cls, value, expected):
+    for name in (cls.__name__, f"{cls.__module__}.{cls.__name__}"):
+        assert has_convertor(name)
+        assert get_convertor(name) is get_convertor(cls)
+        result = convert_from_str(name, value)
+        assert type(result) is cls
+        assert result == expected
+
+
+def test_registered_subclass_and_mro():
+    class Base(int):
+        pass
+
+    class Child(Base):
+        pass
+
+    register_convertor(Base, from_str=lambda cls, value: cls(int(value) + 1))
+    assert get_convertor(Child).cls is Base
+    assert not has_convertor(Child.__name__)
+    register_class(Child)
+    for target in (Child, Child.__name__, f"{Child.__module__}.{Child.__name__}"):
+        assert get_convertor(target).cls is Base
+        result = convert_from_str(target, "7")
+        assert type(result) is Child
+        assert result == 8
+    register_convertor(Child)
+    assert type(convert_from_str("Child", "7")) is Child
+    assert convert_from_str("Child", "7") == 7
+
+
+def test_ambiguous_names_and_registration_precedence():
+    first = type("Shared", (str,), {"__module__": "first"})
+    second = type("Shared", (str,), {"__module__": "second"})
+    register_convertor(first)
+    register_convertor(second)
+    assert get_convertor("Shared").cls is first
+    assert type(convert_from_str("Shared", "x")) is first
+    assert type(convert_from_str("second.Shared", "x")) is second
+    # Explicit class registration takes precedence for simple names.
+    registered = type("Shared", (int,), {"__module__": "third"})
+    register_class(registered)
+    assert get_convertor("Shared").cls is int
+    assert type(convert_from_str("Shared", "1")) is registered
+    assert type(convert_from_str("third.Shared", "1")) is registered
+    assert type(convert_from_str("first.Shared", "x")) is first
+    with pytest.raises(TypeError):
+        register_class(second)
+    with pytest.raises(ValueError):
+        register_convertor(first)
+
+
+def test_registered_name_without_converter_takes_precedence():
+    known = type("Shared", (str,), {"__module__": "first"})
+    shadow = type("Shared", (), {"__module__": "second"})
+    register_convertor(known)
+    register_class(shadow)
+    assert not has_convertor("Shared")
+    assert get_convertor("first.Shared").cls is known
+    with pytest.raises(TypeError, match="Type 'Shared' has no Convertor"):
+        convert_from_str("Shared", "x")
+
+
+def test_qualified_name_prefers_first_exact_converter():
+    first = type("Shared", (str,), {"__module__": "same"})
+    second = type("Shared", (str,), {"__module__": "same"})
+    shadow = type("Shared", (int,), {"__module__": "same"})
+    register_convertor(first)
+    register_convertor(second)
+    register_class(shadow)
+    assert get_convertor("same.Shared").cls is first
+    assert type(convert_from_str("same.Shared", "x")) is first
+    assert type(convert_from_str("Shared", "1")) is shadow
+    update_convertor("same.Shared", from_str=lambda cls, value: cls(value.upper()))
+    assert convert_from_str("same.Shared", "x") == "X"
+    assert convert_from_str(second, "x") == "x"
+
+
+@pytest.mark.parametrize("name", ["missing", "unknown.module.Type", "bad'name",
+                                 'bad"name', r"bad\name", "a\nb", "' or True or '"])
+def test_unknown_names_are_literal(name):
+    assert not has_convertor(name)
+    for operation in (get_convertor, lambda cls: convert_from_str(cls, "x"),
+                      lambda cls: update_convertor(cls, to_str=str)):
+        with pytest.raises(TypeError) as exc:
+            operation(name)
+        assert str(exc.value) == f"Type '{name}' has no Convertor"
+
+
+def test_registered_special_character_names():
+    cls = type("odd'name\\type", (str,), {"__module__": "odd'module"})
+    register_convertor(cls)
+    for name in (cls.__name__, f"{cls.__module__}.{cls.__name__}"):
+        assert get_convertor(name).cls is cls
+        assert type(convert_from_str(name, "x")) is cls
+
+
+@pytest.mark.parametrize("cls,value,expected", [
+    (ByteOrder, "big", ByteOrder.BIG), (AnotherFlag, "a|c", AnotherFlag.A | AnotherFlag.C),
+])
+def test_registered_enum_and_flag_names(cls, value, expected):
+    register_class(cls)
+    for name in (cls.__name__, f"{cls.__module__}.{cls.__name__}"):
+        assert convert_from_str(name, value) is expected
+    with pytest.raises(ValueError):
+        convert_from_str("builtins.int", "invalid")

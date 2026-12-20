@@ -193,8 +193,8 @@ def register_class(cls: type) -> None:
 
     This allows functions like `has_convertor`, `get_convertor`, and `convert_from_str`
     to find the correct convertor when given a simple class name (e.g., "MyClass")
-    as a string, instead of the class object itself. Registration is particularly
-    useful when:
+    or full name (e.g., "module.MyClass") as a string, instead of the class object
+    itself. Registration is particularly useful when:
 
     1. Performing lookups based on class names stored as strings.
     2. Resolving potential ambiguity if multiple classes with the same simple name
@@ -211,23 +211,43 @@ def register_class(cls: type) -> None:
 
     Raises:
         TypeError: When the simple class name (`cls.__name__`) is already registered.
+
+    Note:
+        A registered simple name takes precedence over convertor names. A full
+        name uses an exact convertor match first, then the class registry.
     """
     if cls.__name__ in _classes:
         raise TypeError(f"Class '{cls.__name__}' already registered as '{_classes[cls.__name__]!r}'")
     _classes[cls.__name__] = cls
 
-def _get_convertor(cls: type | str) -> Convertor | None:
+def _resolve_convertor(cls: type | str) -> tuple[type, Convertor] | None:
+    """Resolve the target class together with its convertor."""
     if isinstance(cls, str):
         cls = _classes.get(cls, cls)
     if isinstance(cls, str):
-        conv = list(_convertors.filter(f"item.{'full_name' if '.' in cls else 'name'} == '{cls}'"))
-        conv = conv.pop(0) if conv else None
-    elif (conv := _convertors.get(cls)) is None:
-        for base in cls.__mro__:
-            conv = _convertors.get(base)
-            if conv is not None:
+        qualified = '.' in cls
+        for conv in _convertors:
+            if (conv.full_name if qualified else conv.name) == cls:
+                return conv.cls, conv
+        # Preserve exact qualified convertor matches before looking for a
+        # class registered by name that uses an inherited convertor.
+        if not qualified:
+            return None
+        for registered in _classes.values():
+            if f'{registered.__module__}.{registered.__name__}' == cls:
+                cls = registered
                 break
-    return conv
+        else:
+            return None
+    for base in cls.__mro__:
+        if (conv := _convertors.get(base)) is not None:
+            return cls, conv
+    return None
+
+def _require_convertor(cls: type | str) -> tuple[type, Convertor]:
+    if (resolved := _resolve_convertor(cls)) is None:
+        raise TypeError(f"Type '{cls.__name__ if isinstance(cls, type) else cls}' has no Convertor")
+    return resolved
 
 def has_convertor(cls: type | str) -> bool:
     """Returns True if a convertor is registered for the class or its bases.
@@ -243,10 +263,9 @@ def has_convertor(cls: type | str) -> bool:
         1. If the class name is NOT registered via `register_class()`, it's not
            possible to perform MRO lookup for base class convertors. Only an exact
            match on the name (simple or full) will work.
-        2. If a simple class name is provided and multiple classes of the same
-           name but from different modules have registered convertors (or been
-           registered via `register_class`), the lookup might be ambiguous. Using
-           full names is recommended in such scenarios.
+        2. A registered simple class name takes precedence. Otherwise, the first
+           matching convertor in registration order is used. A full name matches
+           a convertor first, then a registered class for MRO lookup.
 
     Example:
         ```python
@@ -268,7 +287,7 @@ def has_convertor(cls: type | str) -> bool:
         print(has_convertor('NonExistent')) # Output: False
         ```
     """
-    return _get_convertor(cls) is not None
+    return _resolve_convertor(cls) is not None
 
 def update_convertor(cls: type | str, *,
                      to_str: TConvertToStr | None=None,
@@ -347,9 +366,9 @@ def convert_from_str(cls: type | str, value: str) -> Any:
 
         1. If the class name is NOT registered via `register_class()`, MRO lookup for
            base class convertors is not possible if an exact name match isn't found.
-        2. If a simple class name is provided and is ambiguous (multiple registered
-           classes with the same name), the first match found is used. Use full names
-           ('module.ClassName') for clarity in such cases.
+        2. Names follow the same precedence as `get_convertor()`. The selected
+           convertor receives the resolved target class, including when it is
+           inherited from a base class.
 
     Raises:
         TypeError: If no convertor is found for `cls` or any of its base classes (when MRO lookup is possible).
@@ -376,7 +395,8 @@ def convert_from_str(cls: type | str, value: str) -> Any:
            print(e) # Example: invalid literal for int() with base 10: 'not-a-number'
         ```
     """
-    return get_convertor(cls).from_str(cls, value)
+    target, conv = _require_convertor(cls)
+    return conv.from_str(target, value)
 
 def get_convertor(cls: type | str) -> Convertor:
     """"Returns the Convertor object registered for a data type or its bases.
@@ -397,9 +417,9 @@ def get_convertor(cls: type | str) -> Convertor:
 
         1. If the class name is NOT registered via `register_class()`, MRO lookup for
            base class convertors is not possible if an exact name match isn't found.
-        2. If a simple class name is provided and is ambiguous (multiple registered
-           classes with the same name), the first match found is used. Use full names
-           for clarity.
+        2. A registered simple class name takes precedence. Otherwise, the first
+           matching convertor in registration order is used. A full name matches
+           a convertor first, then a registered class for MRO lookup.
 
     Raises:
         TypeError: If no convertor is found for `cls` or any of its base classes.
@@ -417,9 +437,7 @@ def get_convertor(cls: type | str) -> Convertor:
         print(bool_conv.from_str(bool, 'TRUE')) # Output: True
         ```
     """
-    if (conv := _get_convertor(cls)) is None:
-        raise TypeError(f"Type '{cls.__name__ if isinstance(cls, type) else cls}' has no Convertor")
-    return conv
+    return _require_convertor(cls)[1]
 
 def _register() -> None:
     """Internal function for registration of builtin converters."""

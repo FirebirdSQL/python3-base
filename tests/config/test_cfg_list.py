@@ -46,7 +46,7 @@ from collections.abc import Sequence
 
 from firebird.base import config
 from firebird.base.config_pb2 import ConfigProto # Import for proto tests
-from firebird.base.strconv import convert_to_str, register_class # For multi-type test setup
+from firebird.base.strconv import convert_to_str
 from firebird.base.types import MIME, Error, ZMQAddress # For multi-type test setup
 
 # --- Constants for Test Sections ---
@@ -380,8 +380,6 @@ class MultiTypeParams(ParamBase):
     PROTO_VALUE_STR = "UUID:2f02868c-256e-11ea-ad1d-5404a6a1fd6e,MIME:application/octet-stream"
 
     ITEM_TYPE = (str, int, float, Decimal, bool, UUID, MIME, ZMQAddress, SimpleEnum)
-    # Register classes used in multi-type list if not built-in or already registered
-    register_class(SimpleEnum)
 
     BAD_MSG = ("Item type 'bin' not supported",) # From the bad config string below
 
@@ -397,7 +395,7 @@ option_name =
     UUID: eeb7f94a-256d-11ea-ad1d-5404a6a1fd6e
     # Test using full name lookup
     firebird.base.types.MIME: application/octet-stream
-    # Test simple name lookup (requires prior register_class)
+    # Test simple name lookup within the option's allowed types
     ZMQAddress: tcp://127.0.0.1:*
     SimpleEnum:RUNNING
 [%(ABSENT)s]

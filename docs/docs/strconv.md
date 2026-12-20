@@ -58,11 +58,17 @@ There are two methods for use of registered convertors:
     all base classes in Method Resolution Order are used for lookup, and the first entry
     found is returned.
 
-    Lookup for a class name could be performed only for a specified class. Because some types
-    could be converted using convertors registered for their base class, such lookup will
-    not find the required convertor entry. To circumvent this issue, it's necessary to
-    register a class for name lookup using [register_class][firebird.base.strconv.register_class]
-    function. The registry lookup uses this class registry to use the actual type instead type name.
+    Names are compared literally and case-sensitively. A simple name registered with
+    [register_class][firebird.base.strconv.register_class] takes precedence over convertor
+    names. Otherwise, the first matching convertor in registration order is used.
+    A full name (`module.ClassName`) searches for an exact convertor match first,
+    then a registered class with that name. Class registration enables MRO lookup
+    for inherited convertors through either name form.
+
+    `convert_from_str()` passes the resolved target class to the convertor, even
+    when the convertor was registered for a base class. Unknown names cause
+    `get_convertor()` and `convert_from_str()` to raise `TypeError`, while
+    `has_convertor()` returns `False`.
 
 ### Registered data types
 

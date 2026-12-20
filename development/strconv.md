@@ -14,3 +14,10 @@ ZMQ address, boolean, and enum types. `config.ListOption` and `config.DataclassO
 on this registry for nested values. When adding a supported type, test both directions,
 invalid input, and interaction with the configuration options that consume it. Registry
 changes affect process-wide behavior.
+
+Name lookup compares strings directly in registration order. A registered simple
+class name takes precedence over convertor names. Qualified names first match
+registered convertors, then explicitly registered classes. Resolve the target
+class and its convertor together so inherited convertors receive the actual
+target class. Tests that register classes or modify convertors should isolate both
+registries, including mutable convertor entries.
