@@ -26,8 +26,11 @@ identify the canonical resource directory. The convention is compatible with
 Library Skills and is recommended for other providers. Runtime discovery and
 installation accept skills without these fields and copy the metadata unchanged.
 Matching versions establish release alignment without guaranteeing identical
-development worktrees. The [release procedure](../README.md#embedded-skill-release-qualification)
-uses a developer-only YAML parser to synchronize and qualify first-party metadata.
+development worktrees. The [release procedure](../README.md#embedded-skill-release-preparation)
+requires each registered canonical provider-version field to match resolved
+Hatch metadata after authorized version changes and before the normal build. Keep the
+accepted packaging and installation evidence while the mechanism is unchanged.
+Repeat detailed qualification when packaging, layout or installation contracts change.
 
 Installation validates the skill and destination, copies to a temporary directory
 beside the destination, then publishes the new directory. For ordinary filesystem

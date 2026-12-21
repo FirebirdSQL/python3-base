@@ -66,33 +66,39 @@ descriptors through the `firebird.base.protobuf` entry point group. The separate
   field numbers and meanings when evolving the format. Regenerate bindings with a compatible
   protobuf compiler rather than editing generated output by hand.
 
-## Embedded skill release qualification
+## Embedded skill release preparation
 
 The existing Hatch version source `src/firebird/base/__about__.py` is authoritative.
-After any authorized package version change, synchronize every registered
-canonical skill's `metadata.provider-version` and inspect the resulting source
-diff before building release artifacts.
+After an authorized package version change, resolve the distribution name, version
+and skill registrations from Hatch at the repository root.
 
 ```sh
-hatch run release:sync-skill-versions
+hatch project metadata name
+hatch project metadata version
+hatch project metadata entry-points
+```
+
+For each entry in the `firebird.base.skills` group, locate
+`src/<provider-package-path>/.agents/skills/<entry-name>/SKILL.md`, replacing dots
+in the package name with path separators. The current registration resolves to
+`src/firebird/base/.agents/skills/firebird-base/SKILL.md`. Check that its front
+matter `name` matches the entry name and `metadata.provider` matches the distribution
+name. Edit only `metadata.provider-version` to match the resolved Hatch version
+exactly (as a quoted string). Leave already-current metadata intact. Missing or
+mismatched metadata must be corrected before building. Review the diff and verify
+all registered canonical manifests against the resolved metadata, then build.
+
+```sh
+git diff -- src/firebird/base/.agents/skills
 hatch build
 ```
 
-Qualify the exact candidate wheel and source distribution that will be released.
-Substitute their actual paths in the following command.
-
-```sh
-hatch run release:qualify-skills path/to/candidate.whl path/to/candidate.tar.gz
-```
-
-The qualification command checks all first-party canonical manifests against the project metadata,
-checks both distributions, rebuilds a wheel from the sdist and installs the
-candidate wheel in a disposable virtual environment. It compares all registered
-skill file names and bytes with the canonical source and validates installed
-provider metadata. A missing or stale field fails qualification. YAML parsing is
-confined to the detached release environment; the runtime installer copies the
-source unchanged. This check is a release prerequisite in addition to the usual
-regression, documentation and Git checks.
+Perform detailed embedded skill packaging qualification when introducing the
+mechanism or changing relevant packaging rules, resource layouts or installation
+contracts. Compare the canonical tree with the distributions and qualify
+installation in isolated consumers as appropriate to the change. The accepted
+Target 001 I1–I3 evidence covers the established mechanism. Routine version
+changes use version synchronization and the usual applicable release checks.
 
 The module documents below describe implementation boundaries and change points. For public
 API usage, consult the source docstrings and `docs/docs/<module>.md`.

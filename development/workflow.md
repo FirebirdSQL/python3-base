@@ -93,6 +93,15 @@ Acceptance does not authorize staging or committing. Explicit Owner authorizatio
 
 A commit is not a release. Obtain separate Owner authorization after applicable regression, compatibility, packaging, documentation and delivery gates. Record actual shipped IDs, if any, and accepted limitations. Maintenance-only releases need no backlog entries; include relevant user-facing changes in normal release records. Archive released backlog items only after actual publication/delivery designated by the Owner; retain their final metadata and references.
 
+After an authorized package version change and before building distributions,
+ensure each registered canonical skill’s provider-version metadata matches the
+resolved distribution version using the [embedded skill release procedure](README.md#embedded-skill-release-preparation).
+Inspect the resulting source diff and build from that source with `hatch build`. Detailed skill packaging and installation qualification is
+required when embedded skills are introduced or the relevant packaging rules,
+resource layout or installation contracts change. Reuse accepted qualification
+evidence for the unchanged mechanism. The version synchronization step belongs
+to authorized release preparation.
+
 ## 6. Handoffs and evidence
 
 Report scope, relevant paths, findings, uncertainty, decisions and next action proportionately. For implementation include exact checks, outcomes and uncommitted source state. For review include criterion-by-criterion evidence and verification limitations. For commits include hash and scope. For architecture/reconciliation include checkout, HEAD, baseline, dirty state, included/excluded paths, governing contracts and classified findings. Do not claim a repository-wide audit for a bounded review. Detailed execution reports belong in the coding conversation. Preserve lasting qualifications and final acceptance in development target records when applicable; for maintenance use code, tests, commit history and optional temporary scratchpad notes, not a tracked acceptance report.
@@ -115,10 +124,6 @@ pre-existing failures separately. Use the documentation build command
 Backlog commands use `python3.11 tools/backlog.py` (or another Python 3.11+
 interpreter), or `hatch run workflow:backlog` in the detached Python 3.14 workflow
 environment. The helper is independent of the application runtime.
-
-Release preparation includes synchronizing embedded skill provider versions after
-an authorized package version change and qualifying the candidate wheel and sdist
-using the [embedded skill release procedure](README.md#embedded-skill-release-qualification).
 
 This project uses the Public installation profile. Its documented procedures
 use project-local or independently available public tooling. Review the intended

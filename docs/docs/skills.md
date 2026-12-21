@@ -65,9 +65,14 @@ metadata:
 
 All skills supplied by a distribution share its version. Keep the metadata in
 each canonical `SKILL.md` and synchronize it with the package version source
-during release preparation. Qualify the metadata and contents in the built
-wheel, sdist and installed skill. The convention also works with
-[Library Skills](https://library-skills.io/create/), which uses the Agent Skills
+during release preparation. Hatch projects can use `hatch project metadata version`
+to resolve the distribution version and `hatch project metadata entry-points`
+to identify the registered skills. Edit each canonical `metadata.provider-version`
+as a string to match the resolved version before building. Inspect the source
+diff and verify each registered manifest. When introducing embedded skills
+or changing relevant packaging, layouts or installation contracts, qualify the
+metadata and contents in the distributions and installed skills. The convention
+also works with [Library Skills](https://library-skills.io/create/), which uses the Agent Skills
 format. It is optional for third-party providers: the native discovery and
 installation API neither requires these fields nor rewrites them.
 

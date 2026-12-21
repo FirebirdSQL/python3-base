@@ -88,16 +88,6 @@ docset = [
   "cd docs; VERSION=$(python -c 'from firebird.base.__about__ import __version__; print(__version__)') && tar --exclude='.DS_Store' -cvzf ../dist/firebird-base-$VERSION-docset.tgz firebird-base.docset",
 ]
 
-[tool.hatch.envs.release]
-detached = true
-python = "3.14"
-installer = "uv"
-dependencies = ["PyYAML>=6", "hatchling"]
-
-[tool.hatch.envs.release.scripts]
-sync-skill-versions = "python tools/skill_release.py sync"
-qualify-skills = "python tools/skill_release.py check {args}"
-
 [tool.ruff]
 target-version = "py311"
 line-length = 120
