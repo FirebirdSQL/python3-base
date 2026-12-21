@@ -6,6 +6,16 @@
     options:
         members: false
 
+Pass a generated module's `DESCRIPTOR` or a file descriptor from a dynamic
+descriptor pool to `register_descriptor()`. Use fully qualified names for nested
+types, for example `package.Outer.Inner`. Register imported files separately.
+If several files or pools define the same name, the first registered class or
+enum remains in use.
+
+Synthetic map entries such as `firebird.base.ConfigProto.OptionsEntry` are
+implementation details. Access a map through its containing message, for example
+`config.options["name"]`. The registry omits the synthetic entry type.
+
 ## Constants
 
 ::: firebird.base.protobuf.PROTO_EMPTY

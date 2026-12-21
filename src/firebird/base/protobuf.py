@@ -104,8 +104,9 @@ from importlib.metadata import entry_points
 from typing import Any, cast
 
 from google.protobuf import any_pb2, duration_pb2, empty_pb2, field_mask_pb2, json_format, struct_pb2, timestamp_pb2
-from google.protobuf.descriptor import EnumDescriptor
+from google.protobuf.descriptor import Descriptor, EnumDescriptor, FileDescriptor
 from google.protobuf.message import Message as ProtoMessage
+from google.protobuf.message_factory import GetMessageClass
 from google.protobuf.struct_pb2 import Struct as StructProto
 
 from .collections import Registry
@@ -133,17 +134,17 @@ PROTO_FIELDMASK: str = 'google.protobuf.FieldMask'
 class ProtoMessageType(Distinct):
     """Registry entry representing a registered Protocol Buffer message type.
 
-    Stores the fully qualified name and the constructor (the generated class)
+    Stores the fully qualified name and the constructor (generated or dynamic class)
     for a message type, allowing instantiation via the registry.
 
     Arguments:
         name: Fully qualified message type name (e.g., "package.Message").
-        constructor: The callable (generated message class) used to create instances.
+        constructor: The message class used to create instances.
     """
     name: str
     "Fully qualified message type name (e.g., 'package.Message')."
     constructor: Callable
-    "The callable (generated message class) used to create instances."
+    "The message class used to create instances."
     def get_key(self) -> str:
         """Returns the message name, used as the key in the registry."""
         return self.name
@@ -391,26 +392,40 @@ def get_enum_value_name(enum_type_name: str, value: int) -> str:
     """
     return get_enum_type(enum_type_name).get_value_name(value)
 
-def register_descriptor(file_descriptor: 'google.protobuf.descriptor.FileDescriptor') -> None:
-    """Register all message and enum types defined within a protobuf file descriptor.
+def _register_enums(scope: FileDescriptor | Descriptor) -> None:
+    for enum in scope.enum_types_by_name.values():
+        if enum.full_name not in _enumreg:
+            _enumreg.store(ProtoEnumType(enum))
+
+def _register_message(message: Descriptor) -> None:
+    if message.GetOptions().map_entry:
+        return
+    if message.full_name not in _msgreg:
+        _msgreg.store(ProtoMessageType(message.full_name, GetMessageClass(message)))
+    _register_enums(message)
+    for nested in message.nested_types:
+        _register_message(nested)
+
+def register_descriptor(file_descriptor: FileDescriptor) -> None:
+    """Register the messages and enums declared in a generated or dynamic file descriptor.
 
     This is the primary mechanism for adding types to the registry. The descriptor
     object is typically accessed as `DESCRIPTOR` from a generated `_pb2.py` module.
+    Nested declarations are included. Synthetic map entries are omitted because
+    they implement map fields rather than independently declared messages.
+    The first registration of each fully qualified name wins, even across pools.
 
     Arguments:
         file_descriptor: The `google.protobuf.descriptor.FileDescriptor` object
                          (e.g., `my_proto_pb2.DESCRIPTOR`).
     """
     for msg_desc in file_descriptor.message_types_by_name.values():
-        if msg_desc.full_name not in _msgreg:
-            _msgreg.store(ProtoMessageType(msg_desc.full_name, msg_desc._concrete_class))
-    for enum_desc in file_descriptor.enum_types_by_name.values():
-        if enum_desc.full_name not in _enumreg:
-            _enumreg.store(ProtoEnumType(enum_desc))
+        _register_message(msg_desc)
+    _register_enums(file_descriptor)
 
-register_decriptor =  register_descriptor # Deprecated alias, to be removed in 3.0
+register_decriptor = register_descriptor # Deprecated alias, to be removed in 3.0
 
-def load_registered(group: str) -> None: # pragma: no cover
+def load_registered(group: str) -> None:
     """Load and register protobuf types defined via package entry points.
 
     Searches for installed packages that register entry points under the specified

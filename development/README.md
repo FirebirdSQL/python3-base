@@ -20,11 +20,27 @@ Import the needed submodule directly. `__about__.py` holds the version read by H
 | [trace](trace.md) | Trace decorators, runtime trace configuration | `types`, `collections`, `strconv`, `config`, `logging` |
 | [signal](signal.md) | Signature checked signals and event sockets | Standard library inspect and weakref |
 
-The package's runtime dependency is `protobuf~=5.29`. `proto/config.proto` defines the configuration
-wire format; its Python module and stub generated using `hatch run build-config-proto` are
-in `src/firebird/base/`. The protobuf registry also accepts installed descriptors through
-the `firebird.base.protobuf` entry point group. `tests/base_test.proto` and files generated
-using `hatch run build-test-proto` provide test fixtures.
+## Protobuf generation
+
+`proto/config.proto` is the authoritative configuration schema. To reproduce the checked-in
+module and stub, install Hatch and Google `protoc` 25.1 (Python generator 4.25.1) on
+`PATH`, including the compiler's standard imports `google/protobuf/any.proto` and
+`google/protobuf/struct.proto`. From the checkout root run
+
+```sh
+protoc --version
+hatch run build-config-proto
+git diff --exit-code -- src/firebird/base/config_pb2.py src/firebird/base/config_pb2.pyi
+```
+
+The compiler mapping `-Ifirebird/base=proto` preserves the virtual filename
+`firebird/base/config.proto` without a sibling checkout or symlink. Both generators
+are built into `protoc`. The unused `struct.proto` import warning is expected.
+Keeping the import preserves the file descriptor's dependency list.
+
+The Python runtime dependency is `protobuf~=5.29`. The registry accepts installed
+descriptors through the `firebird.base.protobuf` entry point group. The separate
+`hatch run build-test-proto` command generates test fixtures from `tests/base_test.proto`.
 
 ## Development workflow
 

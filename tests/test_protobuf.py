@@ -38,57 +38,87 @@ from __future__ import annotations
 from enum import IntEnum
 
 import pytest
+from google.protobuf import descriptor_pb2, descriptor_pool, struct_pb2
 
+from firebird.base import config_pb2, protobuf
 from firebird.base.protobuf import (
     ProtoEnumType,
-    _enumreg,
-    _msgreg,
     create_message,
     get_enum_field_type,
     get_enum_type,
     get_enum_value_name,
+    get_message_factory,
     is_enum_registered,
     is_msg_registered,
     register_descriptor,
 )
 
-from .base_test_pb2 import DESCRIPTOR
-
-## TODO:
-#
-# - struct2dict
-# - dict2struct
-# - create_message(serualized=True)
-# - get_message_factory
+from .base_test_pb2 import DESCRIPTOR, TestState as StateMessage
 
 ENUM_TYPE_NAME: str = "firebird.base.TestEnum"
 STATE_MSG_TYPE_NAME: str = "firebird.base.TestState"
 COLLECTION_MSG_TYPE_NAME: str = "firebird.base.TestCollection"
 
 @pytest.fixture(autouse=True)
-def clear():
-    _enumreg.clear()
-    _msgreg.clear()
+def isolated_registries(monkeypatch):
+    monkeypatch.setattr(protobuf, "_msgreg", protobuf._msgreg.copy())
+    monkeypatch.setattr(protobuf, "_enumreg", protobuf._enumreg.copy())
 
-def test_aaa_register():
-    assert len(_msgreg) == 0
-    assert len(_enumreg) == 0
-    #
-    assert not is_enum_registered(ENUM_TYPE_NAME)
-    assert not is_msg_registered(STATE_MSG_TYPE_NAME)
-    assert not is_msg_registered(COLLECTION_MSG_TYPE_NAME)
-    #
+def test_register():
+    assert protobuf.register_decriptor is register_descriptor
     register_descriptor(DESCRIPTOR)
-    #
+    protobuf.register_decriptor(DESCRIPTOR)
     assert is_enum_registered(ENUM_TYPE_NAME)
-    assert is_msg_registered(STATE_MSG_TYPE_NAME)
+    assert get_message_factory(STATE_MSG_TYPE_NAME) is StateMessage
     assert is_msg_registered(COLLECTION_MSG_TYPE_NAME)
-    #
-    assert len(_msgreg) == 2
-    assert len(_enumreg) == 1
-    assert ENUM_TYPE_NAME in _enumreg
-    assert STATE_MSG_TYPE_NAME in _msgreg
-    assert COLLECTION_MSG_TYPE_NAME in _msgreg
+
+def test_generated_nested_types():
+    register_descriptor(descriptor_pb2.DESCRIPTOR)
+    assert get_message_factory("google.protobuf.DescriptorProto.ExtensionRange") is (
+        descriptor_pb2.DescriptorProto.ExtensionRange
+    )
+    assert get_enum_type("google.protobuf.FieldDescriptorProto.Type").TYPE_STRING == (
+        descriptor_pb2.FieldDescriptorProto.TYPE_STRING
+    )
+
+def test_dynamic_nested_types_and_pool_precedence():
+    schema = descriptor_pb2.FileDescriptorProto(name="nested.proto", package="sample", syntax="proto3")
+    outer = schema.message_type.add(name="Outer")
+    inner = outer.nested_type.add(name="Inner")
+    leaf = inner.nested_type.add(name="Leaf")
+    leaf.enum_type.add(name="Status").value.add(name="READY", number=0)
+    name = "sample.Outer.Inner.Leaf"
+    first = descriptor_pool.DescriptorPool()
+    file = first.AddSerializedFile(schema.SerializeToString())
+    register_descriptor(file)
+    register_descriptor(file)
+    inner.nested_type.add(name="Later")
+    second = descriptor_pool.DescriptorPool()
+    register_descriptor(second.AddSerializedFile(schema.SerializeToString()))
+    assert create_message("sample.Outer").DESCRIPTOR is first.FindMessageTypeByName("sample.Outer")
+    assert create_message(name).DESCRIPTOR is first.FindMessageTypeByName(name)
+    assert get_enum_type(name + ".Status").descriptor is first.FindEnumTypeByName(name + ".Status")
+    later = "sample.Outer.Inner.Later"
+    assert create_message(later).DESCRIPTOR is second.FindMessageTypeByName(later)
+
+def test_config_maps_and_legacy_payload():
+    register_descriptor(config_pb2.DESCRIPTOR)
+    assert config_pb2.DESCRIPTOR.name == "firebird/base/config.proto"
+    for entry in ("OptionsEntry", "ConfigsEntry"):
+        assert not is_msg_registered("firebird.base.ConfigProto." + entry)
+    payload = bytes.fromhex("0a0a0a017812051203312c32")
+    msg = create_message("firebird.base.ConfigProto", payload)
+    assert type(msg) is config_pb2.ConfigProto
+    assert msg.options["x"].as_string == "1,2"
+    assert msg.SerializeToString() == payload
+
+def test_well_known_types_and_empty_group():
+    protobuf.load_registered("firebird.base.tests.empty")
+    assert get_message_factory(protobuf.PROTO_STRUCT) is struct_pb2.Struct
+    assert not is_msg_registered("google.protobuf.Struct.FieldsEntry")
+    assert get_enum_type("google.protobuf.NullValue").NULL_VALUE == 0
+    data = {"nested": {"value": True}}
+    assert protobuf.struct2dict(protobuf.dict2struct(data)) == data
 
 def test_enums():
     class TestEnum(IntEnum):

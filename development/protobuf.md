@@ -9,7 +9,12 @@ Source: `src/firebird/base/protobuf.py`. Tests: `tests/test_protobuf.py`; test s
 
 The public registration function is `register_descriptor()`. The former spelling
 `register_decriptor()` remains available as a deprecated alias until version 3.0.
+Resolve generated and dynamic classes with `GetMessageClass` on the supplied descriptor.
+Walk declarations, including nested messages and enums, without following field references
+or imports. Skip synthetic map entries. The first registration wins per fully qualified
+name across pools. Continue into duplicate parents to discover new nested names.
 `load_registered(group)` loads descriptor entry points, normally from `firebird.base.protobuf`.
 The package's own `firebird.base.config` descriptor is registered in `pyproject.toml` through
-that group. Descriptor registration affects global state; tests should avoid relying on
-registration order and cover message and enum lookups.
+that group. See [generation instructions](README.md#protobuf-generation).
+Tests use copies of both registries to retain existing registrations, including
+well-known types, and isolate additions.
