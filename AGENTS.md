@@ -41,9 +41,8 @@ files are the development reference; `docs/docs/` contains published user docume
 <!-- dev-workflow:begin -->
 ## Development workflow
 
-Follow `development/workflow.md` once the Owner approves it. The optional shared
-`$dev-workflow` skill supplies procedures, not authority; follow project rules
-without it if unavailable. If project instructions
+Follow `development/workflow.md` once the Owner approves it. Personal automation
+supplies no authority and is not required to follow project rules. If project instructions
 conflict, stop the affected work and ask the Owner.
 
 - Use `development/backlog.md` and `development/backlog_archive.md` as the development target
@@ -61,9 +60,8 @@ conflict, stop the affected work and ask the Owner.
 - Leave work unstaged and uncommitted unless explicitly authorized. Review actual
   changes independently; do not fix issues in a review-only task. Report exact
   verification commands, results, tested source state and limitations. When
-  explicitly requested, use the bundled `$dev-workflow` review-handoff procedure
-  to prepare a scoped, Git-ignored external review bundle. Verify its identity
-  before an authorized commit and share only under authorized policy.
+  explicitly requested, prepare a scoped, Git-ignored external review bundle;
+  verify its identity before commit and share only under authorized policy.
 - Keep approved contracts and historical evidence intact. Reconciliation Check
   does not authorize Apply. Prefer proportionate implementation and tests.
 - Follow project-specific verification, environment and confidentiality rules.
@@ -72,7 +70,10 @@ conflict, stop the affected work and ask the Owner.
   Git-ignored `development/scratchpad/`, grouped by target/topic or release.
   Review retention at handoff, target closure and release review; archive/delete only a reviewed, Owner-authorized
   scope. Preserve enduring decisions and references.
-- Use `resume`, `doctor`, `next`, `release-review`, `retrospective` and
-  `retention-review` as advisory operations. Upgrade and retention apply require
-  separately authorized migration or exact actions.
+- Context recovery, infrastructure diagnosis, next-target suggestions, release
+  review, retrospective and retention review are advisory. Upgrades and
+  retention actions require separately authorized migration or exact actions.
+- In public projects keep tracked files independent of private maintainer
+  tooling; write portable requirements and public procedures, not private
+  commands or configuration.
 <!-- dev-workflow:end -->

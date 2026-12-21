@@ -21,9 +21,7 @@ distribution intentionally embeds the skill. The published documentation and
 repository README describe manual installation.
 
 Follow [Library Skills creation](https://library-skills.io/create/) and
-[installation](https://library-skills.io/use/) guidance and the existing
-`dev-workflow` package implementation at revision
-`577a18dbba013b9f4903a2f0af170d69de8b1e72`.
+[installation](https://library-skills.io/use/) guidance.
 
 ## I1 — Embedded skill distribution and installation infrastructure
 
@@ -35,8 +33,8 @@ Include it in wheels and source distributions. Retain the ZIP containing a
 top-level `firebird-base/` directory, generated from the same source.
 
 Update the existing ZIP builder and Hatch command. Place the builder under
-`tools/` so the existing development and tools synchronization domains cover
-both relocated resources and tooling. Include the builder in the sdist so the
+`tools/` so the established maintainer artifact handoff covers both relocated
+resources and tooling. Include the builder in the sdist so the
 standalone ZIP can also be generated from that source distribution. Document
 Library Skills installation, copy installation, direct source links for
 developers, ZIP installation and migration of existing manual installations.
@@ -57,7 +55,7 @@ skills and downstream repositories are outside the scope.
 - [x] There is one canonical skill directory, with existing content preserved except necessary path corrections.
 - [x] Complete Hatch Python 3.11–3.15 regression matrix passes.
 - [x] Documentation build and Git checks pass.
-- [x] Synchronization coverage and migration of prior paths are documented.
+- [x] Artifact handoff coverage and migration of prior paths are documented.
 
 The Owner accepted I1 on 2026-12-21 after independent review of the baseline
 plus changed-path manifest `536f0dd546a7653df62d226fce8805c37bf2556055d3edeabf3b6d99d0f6a1eb`.
@@ -196,4 +194,4 @@ records above describe the accepted historical ZIP distribution.
 
 I1, I2 and I3 are accepted. Target 001 remains active in the backlog until
 actual release. Release requires a separate decision. Keep packaging and consumer
-qualification in disposable directories and follow the authorized local handoff.
+qualification in disposable directories and follow authorized handoff instructions.

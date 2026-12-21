@@ -27,7 +27,7 @@ Git, the actual worktree, code, tests and installed behavior supply implementati
 - `development/archive/features/` and `development/archive/tasks/` retain accepted specifications only after explicitly authorized archival. Backlog archival is independent.
 - Architecture documents, roadmap, release plans and current-state inventories are established as needed; do not assume they exist. Release plans reference backlog IDs rather than duplicating mutable metadata.
 - `development/research/` holds revision-scoped research and complexity reviews with lasting value; use `development/scratchpad/` for release-scoped or otherwise temporary investigations. Record unresolved development obligations in the relevant specification or backlog rather than introducing duplicate registers prematurely. Defect-specific research/repair documents, if needed, belong only in the Git-ignored scratchpad.
-- `AGENTS.md` defines enforceable agent and environment constraints; this document defines workflow gates. The optional shared `$dev-workflow` skill provides procedures, not authority; contributors can follow these rules without it.
+- `AGENTS.md` defines enforceable agent and environment constraints; this document defines workflow gates. Contributors can follow these rules using the project’s documented tooling. Personal automation grants no authority.
 
 ## 4. State model
 
@@ -72,15 +72,13 @@ Include the complete binary Git patch covering the authorized paths, including
 untracked additions and deletions, together with the base revision, exact path
 selection, SHA-256 patch fingerprint and per-path before/after Git-content hashes
 and modes. Report tested state, environment, exclusions and limitations.
-Use the bundled `scripts/review_handoff.py` directly from the `$dev-workflow`
-skill and follow its `review-handoff` procedure when available. The reviewer
+Prepare the bundle using Git and standard file hashing tools. The reviewer
 verifies source identity and reports what could be inspected or rerun. Prepare a
 new bundle after corrections when external review continues. Before an authorized
 commit, compare the actual staged reviewed paths with the reviewed base and
 patch, and separately identify and authorize acceptance bookkeeping.
 Review patches and their preimages for secrets, unrelated work and disclosure
-limits before authorized sharing. Scratchpad can be mirrored under an explicitly
-authorized handoff. Bundle preparation is an evidence preparation step only and
+limits before authorized sharing. Share scratchpad contents only under explicit authorization. Bundle preparation is an evidence preparation step only and
 leaves application code and the real index intact. Independent review, Owner
 acceptance, staging, commit and disclosure follow their existing authorization
 rules. Ordinary local reviews proceed without a bundle.
@@ -122,7 +120,8 @@ Release preparation includes synchronizing embedded skill provider versions afte
 an authorized package version change and qualifying the candidate wheel and sdist
 using the [embedded skill release procedure](README.md#embedded-skill-release-qualification).
 
-This project uses the Public installation profile. Review the intended
+This project uses the Public installation profile. Its documented procedures
+use project-local or independently available public tooling. Review the intended
 disclosure of development artifacts before staging.
 
 ## 8. Direct maintenance and proportionate exceptions
@@ -168,7 +167,7 @@ Parallel research, planning and independent changes are permitted with clear own
 
 ## 9. Architecture, reconciliation and complexity
 
-Use `$dev-workflow architecture`, `check`, `apply`, `complexity` and `acceptance` as applicable. Architecture Check and Reconciliation Check are separate read-only judgments: compare implementation against approved contracts, and assess current-state documents and active assumptions against actual facts. Material changes to responsibilities, boundaries or public contracts require Owner approval. Update authorized current-state documentation when significant recorded facts change; do not rewrite approved contracts or historical evidence to match HEAD. Reconciliation Apply requires separate authorization and identified reviewed paths; stop on conflicts. Where architecture is not yet established, report missing authority rather than inventing it.
+Perform architecture, reconciliation, complexity and acceptance reviews as applicable. Architecture Check and Reconciliation Check are separate read-only judgments: compare implementation against approved contracts, and assess current-state documents and active assumptions against actual facts. Material changes to responsibilities, boundaries or public contracts require Owner approval. Update authorized current-state documentation when significant recorded facts change; do not rewrite approved contracts or historical evidence to match HEAD. Reconciliation Apply requires separate authorization and identified reviewed paths; stop on conflicts. Where architecture is not yet established, report missing authority rather than inventing it.
 
 Periodic complexity reviews are advisory, not mandatory per increment. Retain revision-scoped reports with lasting value in `development/research/`; use `development/scratchpad/` for temporary reviews. Establish an initial methodological baseline when requested before claiming cumulative comparison. Assess production/test growth, module fragmentation, representative implementation paths, coupling, duplication and maintenance costs proportionately. Keep application code, tests, contracts, specifications and backlog untouched during a complexity review. Corrective implementation requires separate authorization. Retire temporary documents only with Owner authorization after preserving lasting decisions and checking references.
 
@@ -196,6 +195,11 @@ post-repair review material; do not promote the defect report itself. Promote
 only enduring contracts, decisions and appropriate non-defect evidence. Project confidentiality rules
 apply to all locations. In a public project review intended disclosure of artifacts
 before staging: never include private business, environment, customer or personal data.
+Public project files must be independently usable with the project’s documented
+public tooling. Keep private maintainer commands, installation paths, tool
+configurations and internal operational procedures in the maintainer’s own
+environment or ignored local instructions. Review tracked files and proposed
+additions, including historical records, before staging.
 
 Optional external review bundles belong in a new Git-ignored scratchpad topic or
 review directory for each reviewed snapshot. Keep them while review and commit
@@ -214,8 +218,7 @@ of material no longer needed.
 Classify Keep active, Consolidate/promote, Archive, Delete candidate or Defer
 with reason and review condition. No fixed TTL or implicit cleanup authority.
 
-Prepare a read-only scoped retention proposal (the optional skill calls this
-`retention-review`); apply only after explicit Owner authorization of exact actions,
+Prepare a read-only scoped retention proposal. Apply only after explicit Owner authorization of exact actions,
 paths and reference updates. Verify linked dependencies across active and archived
 backlog, specifications, plans, docs and tooling; preserve IDs, approved
 contracts, historical evidence and enduring decisions. Don't overwrite archive
@@ -225,11 +228,10 @@ delete are separate from implementation, acceptance, commit and release.
 
 ## 11. Workflow infrastructure
 
-Use `doctor` to inspect installed infrastructure and policy gaps,
-`resume` for fresh-session context, `next` for recommendations,
-`release-review` for readiness and `retrospective` for improvement.
+Inspect infrastructure and policy gaps, reconstruct session context, recommend
+next targets, review release readiness and conduct retrospectives as needed.
 These are read-only unless a specifically authorized report is requested.
-`upgrade-project` is a reviewed migration; preserve project policy and records.
+Infrastructure upgrades are reviewed migrations that preserve project policy and records.
 The tracked `development/workflow-version.toml` records the installed
 infrastructure distribution and helper digest, not Owner adoption or proof of
 project policy compliance.
