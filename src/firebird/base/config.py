@@ -180,7 +180,7 @@ def _decompose(flag, value):
         member_value = member.value
         if member_value and member_value & value == member_value:
             members.append(member)
-            not_covered &= ~member_value
+            not_covered &= ~(int(member_value) if isinstance(member_value, bool) else member_value)
     if not negative:
         tmp = not_covered
         while tmp:
@@ -1111,10 +1111,12 @@ class IntOption(Option[int]):
         """
         if self._value is not None:
             opt = proto.options[self.name]
+            # Protobuf integer fields reject bool, which IntOption accepts as an int.
+            value = int(self._value) if isinstance(self._value, bool) else self._value
             if self.__signed:
-                opt.as_sint64 = self._value
+                opt.as_sint64 = value
             else:
-                opt.as_uint64 = self._value
+                opt.as_uint64 = value
     value: int | None = property(get_value, set_value, doc="Current option value")
 
 class FloatOption(Option[float]):
@@ -1653,7 +1655,8 @@ class FlagOption(Option[F], Generic[F]):
             proto: Protobuf message where option value should be stored.
         """
         if self._value is not None:
-            proto.options[self.name].as_uint64 = self._value.value
+            value = self._value.value
+            proto.options[self.name].as_uint64 = int(value) if isinstance(value, bool) else value
     value: F | None = property(get_value, set_value, doc="Current option value")
 
 class UUIDOption(Option[UUID]):

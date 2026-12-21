@@ -285,6 +285,26 @@ def test_default(conf: ConfigParser):
     opt.set_value(NEW_VAL)
     assert opt.value == NEW_VAL
 
+@pytest.mark.parametrize(("signed", "value", "wire"), [
+    (False, False, "0a070a017812025000"),
+    (False, True, "0a070a017812025001"),
+    (True, False, "0a070a017812024000"),
+    (True, True, "0a070a017812024002"),
+])
+def test_proto_bool_as_integer(signed, value, wire):
+    # Legacy ConfigProto bytes for option x, including explicit zero.
+    opt = config.IntOption("x", "Number", signed=signed)
+    opt.value = value
+    message = ConfigProto()
+    opt.save_proto(message)
+    assert opt.value is value
+    assert message.options["x"].WhichOneof("kind") == ("as_sint64" if signed else "as_uint64")
+    assert message.SerializeToString() == bytes.fromhex(wire)
+    opt.clear()
+    opt.load_proto(ConfigProto.FromString(bytes.fromhex(wire)))
+    assert opt.value == int(value)
+
+
 def test_proto(conf: ConfigParser, proto: ConfigProto):
     """Tests serialization to and deserialization from Protobuf messages for IntOption."""
     # --- Unsigned ---

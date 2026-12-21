@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [2.1.0] - Unreleased
+
+### Changed
+
+- Raised the Google protobuf dependency from `protobuf~=5.29` to `protobuf~=7.37`.
+  Applications with their own protobuf constraints must allow a version from 7.37
+  up to, but excluding, 8. The configuration wire format is unchanged.
+
+### Fixed
+
+- Preserved integer serialization of boolean values in `IntOption` and boolean-valued
+  `FlagOption` members under protobuf 7.
+
 ## [2.0.4] - 2026-10-23
 
 ### Added

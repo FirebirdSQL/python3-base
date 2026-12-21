@@ -14,7 +14,8 @@ and other applications. The modules can be used independently of the Firebird da
 
 ## Installation
 
-Requires Python `>=3.11,<4`.
+Requires Python `>=3.11,<4`. Starting with 2.1.0, `firebird-base` requires
+`protobuf~=7.37`. Applications that pin protobuf must allow a compatible 7.x release.
 
 ```console
 pip install firebird-base

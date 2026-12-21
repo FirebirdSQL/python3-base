@@ -39,7 +39,8 @@ The compiler mapping `-Ifirebird/base=proto` preserves the virtual filename
 are built into `protoc`. The unused `struct.proto` import warning is expected.
 Keeping the import preserves the file descriptor's dependency list.
 
-The Python runtime dependency is `protobuf~=5.29`. The registry accepts installed
+The Python runtime dependency is `protobuf~=7.37`. Keep the generated module importable
+with the minimum runtime (7.37.0) when updating the compiler. The registry accepts installed
 descriptors through the `firebird.base.protobuf` entry point group. The separate
 `hatch run build-test-proto` command generates test fixtures from `tests/base_test.proto`.
 

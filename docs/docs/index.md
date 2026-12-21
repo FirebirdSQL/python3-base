@@ -10,6 +10,11 @@ the scope of development for Firebird RDBMS.
 pip install firebird-base
 ```
 
+Version 2.1.0 requires Google `protobuf~=7.37` (at least 7.37 and below 8).
+If your application declares its own protobuf dependency, make sure the two ranges
+overlap. For example, `protobuf~=5.29` prevents installation of `firebird-base` 2.1.0.
+Existing serialized configurations need no conversion.
+
 !!! note
     Driver development is sponsored by [IBPhoenix](http://www.ibphoenix.com).
 

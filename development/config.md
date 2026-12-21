@@ -59,6 +59,9 @@ state. The payload carries values without document provenance or secret filterin
 `proto/config.proto` defines its `Value` oneof and nested configuration maps. Preserve
 field numbering and existing value meanings when changing this format.
 
+When an `IntOption` value or a `FlagOption` member's underlying value is a boolean,
+write it as 0 or 1 in the option's usual integer field. Keep the stored value unchanged.
+
 For both list options, check the option map entry and the `as_string` oneof before
 interpreting the value. Absence preserves the destination. An explicitly empty string
 replaces the list with `[]` before child discovery. Keep that distinction in the protobuf

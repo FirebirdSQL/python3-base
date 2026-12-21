@@ -315,6 +315,27 @@ def test_default(conf: ConfigParser):
     opt.set_value(NEW_VAL) # SimpleIntFlag.FIVE
     assert opt.value == NEW_VAL
 
+@pytest.mark.parametrize(("value", "wire"), [
+    (False, "0a070a017812025000"),
+    (True, "0a070a017812025001"),
+])
+def test_proto_bool_flag(value, wire):
+    class BooleanFlag(Flag):
+        OFF = False
+        ON = True
+
+    opt = config.FlagOption("x", BooleanFlag, "Switch")
+    opt.value = BooleanFlag(value)
+    message = ConfigProto()
+    opt.save_proto(message)
+    assert opt.value is BooleanFlag(value)
+    assert message.options["x"].WhichOneof("kind") == "as_uint64"
+    assert message.SerializeToString() == bytes.fromhex(wire)
+    opt.clear()
+    opt.load_proto(ConfigProto.FromString(bytes.fromhex(wire)))
+    assert opt.value is BooleanFlag(value)
+
+
 def test_proto(conf: ConfigParser, proto: ConfigProto):
     """Tests serialization to and deserialization from Protobuf messages."""
     opt = config.FlagOption("option_name", SimpleIntFlag, "description", default=DEFAULT_OPT_VAL)

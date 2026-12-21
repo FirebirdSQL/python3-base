@@ -30,7 +30,7 @@ classifiers = [
     "Topic :: Software Development",
     ]
 dependencies = [
-    "protobuf~=5.29",
+    "protobuf~=7.37",
     ]
 
 [project.urls]
