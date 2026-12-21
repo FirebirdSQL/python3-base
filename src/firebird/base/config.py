@@ -537,7 +537,8 @@ class MacOSDirectoryScheme(DirectoryScheme):
                                  'srv': pd / app_dir / 'srv',
                                  })
         # Always set user-specific directories and TMP
-        self.dir_map.update({'tmp': Path(os.getenv('TMPDIR')) / app_dir,
+        # Select a directory path only, without creating temporary files.
+        self.dir_map.update({'tmp': Path(os.getenv('TMPDIR', '/tmp')) / app_dir,  # noqa: S108
                              'user_config': lad / app_dir / 'config',
                              'user_data': lad / app_dir / 'data',
                              'user_sync': lad / app_dir,

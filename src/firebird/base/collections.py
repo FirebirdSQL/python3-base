@@ -539,6 +539,12 @@ class DataList(list[Item], BaseObjectCollection):
 class Registry(BaseObjectCollection, Mapping[Any, Distinct]):
     """Mapping container for [Distinct][firebird.base.types.Distinct] objects.
 
+    Iteration intentionally yields stored objects. This differs from the Mapping
+    protocol's key iteration. Inherited `keys()` yields objects and `items()`
+    resolves those objects through keyed lookup, which can fail when an explicit
+    storage key differs from the object's key. Use explicit keyed lookup or
+    iterate values directly. Generic Mapping consumers may therefore be unsuitable.
+
     Any method that expects a `key` also acepts `Distinct` instance.
 
     To store items into registry with existence check, use:

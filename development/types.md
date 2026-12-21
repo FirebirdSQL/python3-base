@@ -4,7 +4,9 @@ Source: `src/firebird/base/types.py`. Tests: `tests/test_types.py`.
 
 This is the shared foundation for several other modules. `Error` accepts keyword attributes
 and returns `None` for unknown attributes, except special cases needed by Python exceptions.
-`SingletonMeta` and `Singleton` cache one instance per subclass. `Sentinel` is a metaclass-based
+`SingletonMeta` and `Singleton` cache one strongly retained instance per class object,
+using the first successful construction. Concurrent first construction is unsynchronized.
+`Sentinel` is a metaclass-based
 named value system; predefined sentinels such as `DEFAULT`, `UNDEFINED`, `ANY`, `UNLIMITED`,
 and `NOT_FOUND` are used as control values in other modules. Preserve sentinel identity comparisons.
 

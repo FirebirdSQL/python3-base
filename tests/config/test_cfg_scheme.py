@@ -48,6 +48,21 @@ _ap = "C:\\Users\\username\\AppData"
 _lap = "C:\\Users\\username\\AppData\\Local"
 app_name = "test_app"
 
+@pytest.mark.parametrize("tmpdir", [None, "/example/private/tmp", ""])
+@pytest.mark.parametrize("version", [None, "1.0"])
+def test_darwin_tmp_selection(monkeypatch, tmpdir, version):
+    monkeypatch.setattr(platform, "system", lambda: "Darwin")
+    monkeypatch.delenv(f"{app_name.upper()}_HOME", raising=False)
+    if tmpdir is None:
+        monkeypatch.delenv("TMPDIR", raising=False)
+    else:
+        monkeypatch.setenv("TMPDIR", tmpdir)
+    scheme = config.get_directory_scheme(app_name, version)
+    assert isinstance(scheme, config.MacOSDirectoryScheme)
+    suffix = Path(app_name) / version if version else Path(app_name)
+    assert scheme.tmp == Path("/tmp" if tmpdir is None else tmpdir) / suffix
+    assert scheme.config == Path("/Library/Application Support") / suffix / "config"
+
 @pytest.mark.skipif(platform.system() != "Linux", reason="Only for Linux")
 def test_linux_default():
     # Without version

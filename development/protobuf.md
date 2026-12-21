@@ -14,6 +14,8 @@ Walk declarations, including nested messages and enums, without following field 
 or imports. Skip synthetic map entries. The first registration wins per fully qualified
 name across pools. Continue into duplicate parents to discover new nested names.
 `load_registered(group)` loads descriptor entry points, normally from `firebird.base.protobuf`.
+Entry point loading imports installed Python modules and can execute their code.
+Discovery assumes a trusted installed package environment and group selection.
 The package's own `firebird.base.config` descriptor is registered in `pyproject.toml` through
 that group. See [generation instructions](README.md#protobuf-generation).
 Tests use copies of both registries to retain existing registrations, including

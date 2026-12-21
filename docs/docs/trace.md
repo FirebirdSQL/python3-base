@@ -390,6 +390,10 @@ the failure.
 
 ### Callbacks and message templates
 
+Message templates evaluate Python expressions using the trace interpolation
+context. Trace configuration can also import Python modules when resolving class
+references. Use templates and configuration only from trusted sources.
+
 The callback receives the agent used for logging. By default this is the
 instance for a bound method or a decorated method with a `self` parameter,
 and `'function'` for a free function. An explicit agent takes precedence.

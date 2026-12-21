@@ -119,16 +119,14 @@ _singletons_ = {}
 class SingletonMeta(type):
     """Metaclass for [Singleton][firebird.base.types.Singleton] classes.
 
-    Manages internal cache of class instances. If instance for a class is in cache, it's
-    returned without calling the constructor, otherwise the instance is created normally
-    and stored in cache for later use.
+    Caches instances by class object. A cached instance is returned without calling
+    the constructor. Otherwise the instance is created normally and stored for later use.
     """
     def __call__(cls: type[Singleton], *args, **kwargs) -> Singleton:
-        name = f"{cls.__module__}.{cls.__qualname__}"
-        obj = _singletons_.get(name)
+        obj = _singletons_.get(cls)
         if obj is None:
             obj = super().__call__(*args, **kwargs)
-            _singletons_[name] = obj
+            _singletons_[cls] = obj
         return obj
 
 class Singleton(metaclass=SingletonMeta):
@@ -136,6 +134,9 @@ class Singleton(metaclass=SingletonMeta):
 
     Ensures that only one instance of a class derived from [Singleton][firebird.base.types.Singleton] exists.
     Subsequent attempts to 'create' an instance will return the existing one.
+    Each subclass has its own strongly retained instance, even when two classes
+    have the same qualified name. Concurrent first construction may create
+    multiple instances.
 
     Important:
         If a descendant class's `__init__` method accepts arguments, these

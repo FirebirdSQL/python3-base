@@ -15,6 +15,9 @@ share state. Trace definitions use `Registry`, and configuration may resolve nam
 values, exceptions, signature-sensitive call paths, flags, message contents, and runtime
 configuration. Clear manager state between tests.
 
+Trace message templates evaluate Python expressions, and configuration may import
+classes. Accept trace configuration and templates only from trusted sources.
+
 Keep the decoration-time `FBASE_TRACE` check separate from runtime activation.
 Each wrapper reads its manager's current flags and adds the explicit local flags
 on each call. The top-level INI flags belong to the manager alone. A method

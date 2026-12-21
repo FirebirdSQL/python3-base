@@ -4,7 +4,9 @@ Source: `src/firebird/base/config.py`; wire schema: `proto/config.proto`; genera
 `src/firebird/base/config_pb2.py` and stub. Tests: `tests/config/`.
 
 This module has two related parts. `DirectoryScheme` and its Windows, Linux, and macOS
-implementations choose application directories through `get_directory_scheme()`. The configuration
+implementations choose application directories through `get_directory_scheme()`. The
+macOS directory scheme uses `TMPDIR` when set and `/tmp` when absent, with the
+application name and optional version appended. The configuration
 framework uses `Config` as a nested container and `Option[T]` as the base for typed values.
 `Config` discovers child options and child configurations assigned as attributes. Options
 carry defaults, required status, validation, string conversion, and serialization behavior.
@@ -27,6 +29,8 @@ rely on `strconv` convertors.
 default types and values, and annotations. Compare evaluated annotations with their
 deferred spelling, including qualified forms such as `typing.List[int]`, without
 evaluating annotation strings during validation.
+Loading Python callable options can execute Python code before signature validation.
+Use trusted INI and protobuf sources for executable options.
 
 `load_config()` reads `configparser` sections. `EnvExtendedInterpolation` adds `${env:VAR}`
 interpolation. Treat substituted environment values as literal data. INI references

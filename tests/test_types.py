@@ -38,6 +38,7 @@ from __future__ import annotations
 import io
 import gc # For explicit GC in CachedDistinct test if needed
 import sys # For load test
+import weakref
 from dataclasses import dataclass
 from typing import Type # For metaclass annotations
 
@@ -140,6 +141,46 @@ def test_singleton_behavior():
     del MySingleton._initialized_arg
     del MyOtherSingleton._initialized_arg
 
+
+def test_singleton_distinct_classes_with_same_name():
+    def make_class():
+        class Service(Singleton):
+            def __init__(self, value):
+                self.value = value
+        return Service
+
+    first, second = make_class(), make_class()
+    assert first is not second
+    assert first.__module__ == second.__module__
+    assert first.__qualname__ == second.__qualname__
+    a, b = first(1), second(2)
+    assert type(a) is first
+    assert type(b) is second
+    assert a is not b
+    assert first(3) is a and a.value == 1
+    assert second(4) is b and b.value == 2
+    ref = weakref.ref(a)
+    del a
+    gc.collect()
+    assert ref() is not None
+    assert first() is ref()
+
+def test_singleton_failed_initialization():
+    attempts = []
+
+    class Service(Singleton):
+        def __init__(self, value):
+            attempts.append(value)
+            if value == "fail":
+                raise ValueError("initialization failed")
+            self.value = value
+
+    with pytest.raises(ValueError, match="initialization failed"):
+        Service("fail")
+    instance = Service("success")
+    assert Service("ignored") is instance
+    assert instance.value == "success"
+    assert attempts == ["fail", "success"]
 
 def test_sentinel_objects():
     """Tests the Sentinel base class, its metaclass, and predefined sentinel objects.

@@ -18,6 +18,7 @@ list behavior, type checking, frozen behavior, and the lookup map aligned when c
 mutation or retrieval logic.
 
 `Registry` stores `Distinct` objects by their `get_key()` values and exposes mapping style
-lookup alongside collection query methods. Its iteration yields stored objects, so inspect
-its API before substituting a plain `dict`. Other modules use it for convertors, protobuf
+lookup alongside collection query methods. Its iteration yields stored objects, so the
+inherited Mapping views do not provide conventional key iteration or key/value pairs.
+Generic Mapping consumers may assume different semantics. Other modules use it for convertors, protobuf
 types, hooks, and trace metadata.

@@ -27,6 +27,8 @@ Common uses:
   - They permit lazy allocation and initialization.
 
 To create your own singletons, use [Singleton][firebird.base.types.Singleton] as the base class.
+Each class object has its own strongly retained instance after successful construction.
+Concurrent first construction requires coordination by the caller.
 
 !!! example
     ```python
@@ -122,6 +124,10 @@ One such approach uses custom descendants of builtin `str` type.
 ::: firebird.base.types.ZMQAddress
 
 ::: firebird.base.types.MIME
+
+Python source strings are executable input. `PyExpr` and `PyCode` compile source
+for evaluation or execution, and `PyCallable` executes source while creating
+the callable. Use trusted Python source with these types.
 
 ::: firebird.base.types.PyExpr
 

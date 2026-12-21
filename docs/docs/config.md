@@ -28,6 +28,11 @@ option. Use `ConfigListOption` for a list of nested `Config` objects: its option
 contains their section names, separated by commas or by lines. When loading an INI
 file, `Config` loads the options from those referenced sections as well.
 
+Only load executable Python options from trusted configuration sources.
+`PyExprOption` and `PyCodeOption` hold Python source for later execution.
+`PyCallableOption` can execute Python code during INI or protobuf loading,
+before signature validation. Signature checks establish callable compatibility.
+
 Additionally, the [DirectoryScheme][firebird.base.config.DirectoryScheme] abstract base class
 defines set of mostly used application directories. The function
 [get_directory_scheme()][firebird.base.config.get_directory_scheme] could be then used
@@ -378,6 +383,10 @@ values. An ambiguous stored string alone cannot recover the original boundaries.
 ::: firebird.base.config.LinuxDirectoryScheme
 
 ::: firebird.base.config.MacOSDirectoryScheme
+
+The macOS temporary directory uses `TMPDIR` if present, with `/tmp` as the
+fallback when the variable is absent. The application name and optional
+version are appended.
 
 ::: firebird.base.config.get_directory_scheme
 

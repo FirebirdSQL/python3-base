@@ -42,6 +42,10 @@ The former name `register_decriptor()` remains available as a deprecated alias u
 
 ::: firebird.base.protobuf.load_registered
 
+Entry point discovery loads Python objects from installed packages, which can run
+module initialization code. Select entry point groups and installed providers
+from sources you trust.
+
 ::: firebird.base.protobuf.is_msg_registered
 
 ::: firebird.base.protobuf.is_enum_registered
