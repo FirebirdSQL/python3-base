@@ -6,16 +6,105 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [2.1.0] - Unreleased
 
+### Added
+
+- Embedded agent skills in the Python wheel and source distribution, with updated
+  application guidance and matching provider-version metadata. The new
+  `firebird.base.skills` API provides discovery, inspection and installation of
+  skills registered by installed Python packages. The
+  `python -m firebird.base.skills` command supports listing, showing and installing
+  skills without additional runtime dependencies. The layout remains compatible
+  with Library Skills. Install the supplied skill with
+  `python -m firebird.base.skills install firebird-base .agents/skills`.
+
 ### Changed
 
 - Raised the Google protobuf dependency from `protobuf~=5.29` to `protobuf~=7.37`.
   Applications with their own protobuf constraints must allow a version from 7.37
-  up to, but excluding, 8. The configuration wire format is unchanged.
+  up to, but excluding, 8. Python 3.11 remains supported. The configuration schema
+  and existing generated bindings are unchanged. Applications using Google protobuf
+  APIs directly should also review the 7.x API changes, including removal of
+  `FieldDescriptor.label` and rejection of booleans assigned to integer or enum fields.
+- The packaged skill supersedes the standalone skill ZIP. Install the skill from
+  the target Python environment and use `--replace` to refresh existing physical
+  copies after upgrading. Back up custom edits before replacement. Existing
+  symbolic links must be removed explicitly before native installation at that
+  destination.
+- Configuration documentation explains hierarchy and section ownership, template
+  generation, effective values and application-controlled persistence. Neither
+  `get_config()` (including `plain=True`) nor protobuf snapshots filter secrets.
+  Templates can contain commented defaults derived from the environment, and
+  executable options require trusted input.
+- Clarified the existing unescaped delimited format for list and dataclass values
+  in INI and protobuf. Choose a safe explicit separator when item text contains
+  the default separator, and use the same format at both ends.
+- Clarified `Registry` value iteration and mapping-view limitations, callback
+  ordering and lifetimes, and buffer framing, cursor and storage contracts.
+  Documented trust requirements for Python expressions, trace templates and
+  protobuf entry-point discovery.
 
 ### Fixed
 
-- Preserved integer serialization of boolean values in `IntOption` and boolean-valued
-  `FlagOption` members under protobuf 7.
+- `DataList` keeps frozen keyed lookup consistent after sorting and reversing,
+  even after a partially failed sort. Construction validates item types, slice
+  assignment preserves iterator inputs, and self-extension duplicates the original
+  items once. Inherited mutations such as `pop()`, `+=` and `*=` respect freezing and
+  applicable type checks. Duplicate-key lookup retains first-match behavior in
+  mutable lists and last-match behavior in frozen lists, in current list order.
+- `Config` validates directly embedded sections as well as option-owned sections
+  and resets them through their respective owners. Named optional sections still
+  validate required values. Unnamed optional sections and unnamed section-reference
+  targets are omitted from INI templates, while unnamed required direct sections
+  and unnamed section-list items are rejected.
+- Corrected multiline INI string, Python code and callable round trips to preserve
+  content indentation and marked continuation lines within the usual
+  `ConfigParser` whitespace rules. Environment interpolation inserts literal
+  environment values, preserving characters such as dollar signs.
+- Configuration snapshots distinguish absent list options from explicit empty
+  lists. Loading an empty list replaces the existing list, including section
+  lists, while absent options preserve existing values. Blank INI input continues
+  to leave lists unchanged. Single-type `ListOption` declarations also resolve
+  their converter consistently.
+- `FlagOption` recognizes named zero members by default, and flag string conversion
+  handles pipe-separated member names. MIME parameters retain equals signs within
+  their values. Boolean-valued integer and flag options retain their existing
+  integer serialization under protobuf 7, and flag validation avoids deprecated
+  boolean inversion.
+- Converter lookup compares registered names literally and resolves inherited
+  converters using the actual target class. Simple class names take precedence
+  when explicitly registered, and fully qualified names can resolve classes that
+  use inherited converters.
+- Existing trace wrappers respond to current manager flags on each call.
+  Class and method settings retain their local overrides, and configuration
+  validates references before applying pending settings. Descendant selection
+  includes classes registered during import, callbacks receive the effective
+  logging agent, and deferred `None` return annotations omit result logging.
+- Signals and eventsockets isolate equal but distinct owners and receivers,
+  preserve separate methods on one receiver and handle callback removal,
+  reconnection and collection during delivery. Signature checks respect parameter
+  order, kinds, default values and types, annotations and variadic bindings.
+  `PyCallableOption` also validates ordered signatures and supports matching
+  deferred and evaluated annotations. Previously accepted incompatible
+  signatures can now be rejected.
+- `HookManager` distinguishes instances by identity, including named and unhashable
+  sources. Registry keys retain their assigned source ownership, removing the last
+  callback releases its hook, and registration and removal preserve the intended
+  callback order and lifetimes.
+- Logging domain mappings accept one-shot iterables and stay consistent when
+  agents move or mappings are removed, including empty domain names. Agent aliases
+  resolve once and consistently determine the logger and record context.
+- `MemoryBuffer.read()` preserves the cursor when reading the remainder at or
+  beyond capacity. Documented that Pascal and sized string prefixes count encoded
+  bytes, and that raw bytearray access is live while ctypes raw access returns
+  a snapshot. Existing framing remains unchanged.
+- Protobuf registration includes nested messages and enums from generated and
+  dynamic descriptors, excludes synthetic map entries, and retains the first
+  registration of each fully qualified name across descriptor pools. The
+  configuration binding and stub can be regenerated from the repository schema
+  with protoc 25.1 while preserving the descriptor filename.
+- Singleton instances are cached by class identity, avoiding collisions between
+  distinct classes with the same name. The macOS directory scheme uses `TMPDIR`
+  or `/tmp` without creating temporary files merely to select a path.
 
 ## [2.0.4] - 2026-10-23
 

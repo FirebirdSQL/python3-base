@@ -3,7 +3,7 @@ name: firebird-base
 description: Use firebird-base in Python applications. Consult when designing typed INI settings, reversible text formats, keyed object collections, plugin hooks, signals, contextual logs, call tracing, binary protocols, dynamic protobuf handling or embedded agent skills, even outside Firebird database projects.
 metadata:
   provider: firebird-base
-  provider-version: "2.0.4"
+  provider-version: "2.1.0"
 ---
 
 # Choose a firebird-base facility
