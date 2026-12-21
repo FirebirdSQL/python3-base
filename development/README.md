@@ -54,7 +54,10 @@ descriptors through the `firebird.base.protobuf` entry point group. The separate
   `hatch run doc:build` builds it. Command `hatch run doc:docset` generates Dash/Zeal docset
   distribution in `dist/` directory. `development/` is for architecture, module boundaries,
   and maintenance information.
-- `hatch run build-skill` packages `skills/firebird-base/` as a versioned ZIP in `dist/`.
+- The canonical skill is `src/firebird/base/.agents/skills/firebird-base/`. The wheel and
+  sdist include it. `hatch run build-skill` invokes `tools/build_skill.py` to package
+  the same directory as a versioned ZIP in `dist/`. The sdist also includes the builder.
+  See the [installation instructions](../README.md#agent-skill).
 - Tests mirror modules under `tests/test_*.py`; `config` has one file per option or feature
   under `tests/config/`. Some modules hold global registries or managers, so tests that mutate
   them must reset their state.

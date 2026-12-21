@@ -28,11 +28,37 @@ For module guides and API details, see the [firebird-base documentation](https:/
 
 ## Agent skill
 
-The [firebird-base skill](skills/firebird-base/SKILL.md) provides guidance for using individual
-modules. Download `firebird-base-<version>-skill.zip` from
-[GitHub releases](https://github.com/FirebirdSQL/python3-base/releases) and extract its
-`firebird-base/` directory into the skill directory used by your coding agent. You can also
-copy or link the `skills/firebird-base` directory from this repository:
+The [firebird-base skill](src/firebird/base/.agents/skills/firebird-base/SKILL.md) provides
+guidance for using individual modules. Starting with 2.1.0, it is included in the Python
+distributions. In a uv project that declares and has installed `firebird-base`, run
+
+```sh
+uvx library-skills scan --json
+uvx library-skills install --skill firebird-base --yes
+```
+
+[Library Skills](https://library-skills.io/use/) links the skill into the consumer project's
+`.agents/skills/` directory, keeping it aligned with the installed library.
+Add `--claude` for Claude Code or `--copy` if symlinks are impractical. Refresh copied
+skills when upgrading the library.
+
+For manual installation, download `firebird-base-<version>-skill.zip` from
+[GitHub releases](https://github.com/FirebirdSQL/python3-base/releases) and extract
+the complete `firebird-base/` directory into your agent's skill directory.
+Developers can also link directly to the checkout. For example, from a consumer
+project on a system supporting symbolic links, with the destination absent, use
+
+```sh
+mkdir -p .agents/skills
+ln -s /absolute/path/to/firebird-base/src/firebird/base/.agents/skills/firebird-base .agents/skills/firebird-base
+```
+
+The canonical source has moved from `skills/firebird-base/`. Inspect and update any
+existing manual link to the new path, replacing only the link. For manual copies,
+replace the complete skill after retaining any local customizations you need.
+Prefer a single installation per agent/project to avoid competing copies.
+
+For user-level manual installations, typical locations are
 
 | Agent | User skill directory |
 | --- | --- |

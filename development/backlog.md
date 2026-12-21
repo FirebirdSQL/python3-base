@@ -155,3 +155,21 @@ Establish machinery to work with database schema dependencies.
 ## Active entries
 
 <!-- Add entries here using `## NNN — Name`, in ascending ID order. -->
+
+## 001 — Embedded Library Skills Integration
+
+- Type: Task
+- Component: firebird-base
+- Specification: development/tasks/001_embedded_library_skills_integration.md
+- Target release: 2.1.0
+- Release role: Target
+- Strategic priority: 50
+- Planning maturity: Approved
+- Execution status: In progress
+- Dependencies: None
+- Effort: M
+- Architectural impact: Local
+- Source: Owner-approved 2.1.0 Embedded Library Skills Integration design
+
+Scope:
+Integrate the firebird-base skill into Python distributions and retain standalone ZIP installation, then critically review and modernize the skill content in a separate increment.

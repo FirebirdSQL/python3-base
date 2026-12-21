@@ -8,7 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 def main() -> None:
     """Write a ZIP with the skill directory at its root."""
     root = Path(__file__).resolve().parent.parent
-    skill = root / "skills" / "firebird-base"
+    skill = root / "src" / "firebird" / "base" / ".agents" / "skills" / "firebird-base"
     if not (skill / "SKILL.md").is_file():
         raise FileNotFoundError(skill / "SKILL.md")
     version = run_path(str(root / "src" / "firebird" / "base" / "__about__.py"))["__version__"]
