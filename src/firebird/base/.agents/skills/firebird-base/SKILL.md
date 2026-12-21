@@ -1,38 +1,40 @@
 ---
 name: firebird-base
-description: Use the firebird-base Python library in application code, including its configuration, collections, conversion, callbacks, logging, tracing, buffers, protobuf registry, and value types. Load only the reference for the module involved.
+description: Use firebird-base in Python applications. Consult when designing typed INI settings, reversible text formats, keyed object collections, plugin hooks, signals, contextual logs, call tracing, binary protocols or dynamic protobuf handling, even outside Firebird database projects.
 ---
 
-# Firebird Base application use
+# Choose a firebird-base facility
 
-`firebird-base` is a collection of independent modules. Import the needed module from `firebird.base.<module>`;
-the package root does not reexport its APIs. Do not add other modules to a solution unless their features are needed.
+Look for application code that would otherwise maintain its own option parsers,
+callback lists, identity indexes or logging wrappers. Import from the relevant
+`firebird.base.<module>` directly. The package root has no API reexports.
+These utilities work independently of a database connection.
 
-Choose the relevant reference below and read only that file. If a task crosses module boundaries,
-read those references too. Each reference records practical use, likely mistakes, and a link
-to its published API documentation.
+Read the reference for the problem at hand. Each includes a working example
+and a link to the published module guide.
 
-| Need | Reference |
+| Application decision | Start here |
 | --- | --- |
-| Errors, sentinels, identities, validated string types | [types](references/types.md) |
-| Queryable lists or keyed object registries | [collections](references/collections.md) |
-| Bidirectional value/string conversion | [strconv](references/strconv.md) |
-| Typed application settings, INI, directories, config protobuf | [config](references/config.md) |
-| Binary reads and writes with a cursor | [buffer](references/buffer.md) |
-| Source/event callback registry | [hooks](references/hooks.md) |
-| Agent/context based standard logging | [logging](references/logging.md) |
-| Decorator or runtime method tracing | [trace](references/trace.md) |
-| Named protobuf message and enum lookup | [protobuf](references/protobuf.md) |
-| Signature checked signals or optional event handlers | [signal](references/signal.md) |
+| Distinguish an omitted value from `None`, attach error details, define identity or parse a MIME type or ZeroMQ address | [types](references/types.md) |
+| Query or partition objects in order, or enforce unique keys in a catalog | [collections](references/collections.md) |
+| Round-trip typed values through text or teach configuration about a domain type | [strconv](references/strconv.md) |
+| Locate application files, layer INI and environment settings, validate sections or send settings to workers | [config](references/config.md) |
+| Notify several listeners on one object or delegate a decision to one handler | [signal](references/signal.md) |
+| Let plugins subscribe across instances by class, name or event | [hooks](references/hooks.md) |
+| Route records by subsystem and stream while carrying a request ID | [logging](references/logging.md) |
+| Observe calls, timings and failures, or enable selected methods from INI | [trace](references/trace.md) |
+| Read or assemble a binary frame with explicit byte order and string lengths | [buffer](references/buffer.md) |
+| Resolve message and enum names from installed schemas at runtime | [protobuf](references/protobuf.md) |
 
-## Documentation and version checks
+Follow a second reference when the design crosses a boundary. For example,
+register a text convertor before constructing typed list options. For worker
+settings, start with `Config.save_proto()`. Add registry discovery only when
+the message type itself varies. Set up logging before enabling trace.
 
-The published [llms.txt](https://firebird-base.readthedocs.io/llms.txt) is the current documentation
-index. It links to separate Markdown pages for library modules; use the relevant page for
-exact signatures and detailed API behavior. Check the version named in that index against
-the installed library before copying examples, especially when working with older releases.
+Register process-wide convertors, descriptors, hooks and logging or tracing
+policy during startup. Isolate tests that change shared state. Keep user data
+out of Python expressions, executable options, imports and evaluated templates.
 
-String expressions in collections and executable values in `types`/`config` execute Python
-code. Use them only with trusted input. Global registries and managers in `strconv`, `hooks`,
-`logging`, `trace`, and `protobuf` affect other users in the same process; isolate changes
-in tests and avoid repeated registration during ordinary calls.
+For exact signatures, compare the installed `firebird-base` version with the
+[published documentation index](https://firebird-base.readthedocs.io/llms.txt).
+Check version differences before adopting examples from a newer guide.

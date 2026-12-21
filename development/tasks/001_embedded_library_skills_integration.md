@@ -3,7 +3,8 @@
 - **Status:** In progress
 - **Backlog target:** 001
 - **Baseline:** cacd0e360fdfa8879dfe4f71e826443cc54cca3a
-- **Owner decision:** 2.1.0 integration design and two-increment scope approved; execution authorized for I1.
+- **Owner decision:** 2.1.0 integration design approved; I1 and I2 accepted.
+  I3 is planned for native skill installation and ZIP retirement; execution deferred.
 
 ## Scope
 
@@ -65,12 +66,38 @@ covers distribution and installation only.
 
 ## I2 — Critical review and modernization of skill content
 
-- **Status:** Approved scope; execution deferred
+- **Status:** Accepted
 
-Critically review the existing guidance against current library source, contracts,
-examples and published documentation, then modernize the skill content where warranted.
-Preserve the distribution structure and independent I1 acceptance. Establish the
-detailed review and verification scope for I2 before its separately authorized execution.
+Review all ten module references and the entry point against the published
+guides in `docs/docs/`. Verify ambiguous contracts against the current library.
+Preserve the accepted I1 distribution infrastructure and keep runtime code,
+dependencies, public APIs and downstream checkouts unchanged.
+
+### I2 acceptance criteria
+
+- [x] The entry point helps Python application agents recognize tasks, select facilities and load only relevant references.
+- [x] Guidance covers all ten modules with practical patterns, combinations, important constraints, security considerations and published documentation links.
+- [x] Examples run against the current public API and demonstrate the intended outcomes.
+- [x] Metadata, references, archive contents, discovery and both installation modes pass the I1 checks above.
+- [x] The complete Python 3.11–3.15 Hatch matrix, documentation build and Git checks pass.
+
+The Owner accepted I2 on 2026-12-21 following independent review and two
+documentation corrections concerning required `ConfigListOption` values and
+class subscriptions through `hook_manager.add_hook()`. The I2 skill diff against
+I1 commit `7edc8acd22904801b10f06216fe9e66fa1506fe0` has SHA-256
+`ffa520b581f11e078a5efc87fab20ba4f430bc9572454e487c48aaf4c8c1416d`
+(`git diff --binary HEAD -- src/firebird/base/.agents/skills/firebird-base`
+before the I2 commit). All examples and both corrected contracts passed on
+Python 3.11–3.15. The Hatch matrix passed with 630 tests and five skips per
+interpreter. All 11 skill files matched across archives and local installations
+(Library Skills 0.0.22, Python 3.11, existing 2.0.4 package metadata).
+The five Ruff findings reproduced against I1 remain outside this increment.
+
+## I3 — Native skill installation (deferred)
+
+The Owner intends to introduce native skill installation through
+`python -m firebird.base` and retire standalone ZIP distribution in a subsequent
+increment. Detailed specification and execution remain deferred.
 
 ## Verification and documentation impact
 
@@ -81,7 +108,6 @@ in isolated uv projects with selected tool versions recorded in the handoff.
 Check relative references and preserve the applicable build and installation
 instructions in README, documentation landing page and development map.
 
-I1 is accepted. I2 and release require separate
-execution/acceptance decisions under the adopted workflow. Keep temporary packaging
-and consumer qualification in disposable directories, and synchronize the covered
-source, tools, development and documentation trees per the local handoff policy.
+I1 and I2 are accepted. Target 001 remains open for I3.
+Release requires a separate decision. Keep packaging and consumer qualification
+in disposable directories and follow the authorized local handoff procedure.

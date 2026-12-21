@@ -1,17 +1,50 @@
-# `firebird.base.types`
+# Model missing values, errors and identity
 
-[Published API](https://firebird-base.readthedocs.io/types/index.md)
+[Published guide and API](https://firebird-base.readthedocs.io/types/index.md)
 
-Use `Error` when an application exception needs named attributes. Use a named `Sentinel`
-when `None` is a valid value and you need a distinct control value. Compare sentinels by
-identity. Do not define new sentinel if one defined in this module fits the purpose.
+Use `UNDEFINED` for an omitted argument, `NOT_FOUND` for a failed lookup
+and `DEFAULT` to request a default. Test identity with `is`. Truth tests
+would also match legitimate values like zero or an empty string.
 
-Implement `Distinct.get_key()` with a stable, hashable identity when instances
-represent the same logical object; `Registry` depends on that key. `CachedDistinct`
-additionally caches instances by `extract_key()`.
+```python
+from firebird.base.types import Error, UNDEFINED
 
-Avoid using `None` to mean both absent and a real value. Do not mutate fields that contribute
-to a `Distinct` key after adding the object to a registry. `MIME`, `ZMQAddress`, `PyExpr`,
-`PyCode`, and `PyCallable` are string subclasses, but inherited string operations can return
-plain `str`; reconstruct the validated type when needed. Treat executable string types as
-code and construct them only from trusted text.
+class InvalidPatch(Error):
+    pass
+
+def rename(record, *, label=UNDEFINED):
+    if label is UNDEFINED:
+        return
+    if label is not None and not isinstance(label, str):
+        raise InvalidPatch("Expected text or null", field="label")
+    record["label"] = label
+
+row = {"label": "draft"}
+rename(row)
+assert row["label"] == "draft"
+rename(row, label=None)
+assert row["label"] is None
+```
+
+Catch `InvalidPatch` and read `exc.field` to highlight the input without
+parsing the message. Define a domain-specific `Sentinel("INHERIT")` once
+at module scope if no predefined value fits.
+
+## Decide what should be shared
+
+- For logical equality across separately constructed records, implement
+  `Distinct.get_key()` with a stable hashable key. Preserve its equality and
+  hashing when using dataclasses. See the [registry example](collections.md).
+- To reuse a live instance by constructor arguments, subclass `CachedDistinct`.
+  Make `extract_key()` agree with `get_key()`. The cache uses weak references,
+  so it cannot serve as persistent storage.
+- For one strongly retained coordinator per class, subclass `Singleton`.
+  Coordinate concurrent first construction and keep request state elsewhere.
+
+Use `MIME` for fields such as `mime_type` and `params`, and `ZMQAddress`
+to inspect transport and domain. Reconstruct the type after string operations
+that return plain `str`. Use [conversion](strconv.md) at text boundaries.
+
+For a configurable plugin factory, `load("myapp.plugins:Factory")` imports
+and resolves the object. Allow only trusted targets. `PyExpr` and `PyCode`
+compile Python for later use. `PyCallable` executes source during construction.

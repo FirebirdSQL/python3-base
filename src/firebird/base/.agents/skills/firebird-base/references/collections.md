@@ -1,15 +1,55 @@
-# `firebird.base.collections`
+# Query records or enforce unique identity
 
-[Published API](https://firebird-base.readthedocs.io/collections/index.md)
+[Published guide and API](https://firebird-base.readthedocs.io/collections/index.md)
 
-Use `DataList` when list behavior plus filtering, reporting, type checks, keyed lookup, or
-freezing helps. Supply a stable key expression for keyed `get()`; `Distinct` items can use
-their `get_key()` by default. Use `Registry` for `Distinct` objects keyed by identity. Its
-iteration yields objects, so check mapping behavior before treating it like a plain `dict`.
-`filter()`, `filterfalse()`, and `report()` return generators; consume them when a concrete
-result is needed.
+Keep a `DataList` when ordering, sorting or duplicates matter. Use a
+`Registry` when a second object with the same key should trigger a decision.
+Both support the same queries. This example rejects duplicate codes at
+registration and takes an ordered snapshot for reporting.
 
-Avoid string predicates or key expressions derived from untrusted input: `make_lambda()`
-evaluates them as Python code. Prefer callables for external criteria. Do not mutate a frozen
-`DataList`, or change an item's key while it is indexed. Do not assume `Registry` iteration
-yields keys.
+```python
+from dataclasses import dataclass
+from firebird.base.collections import DataList, Registry
+from firebird.base.types import Distinct
+
+@dataclass(frozen=True, eq=False)
+class Route(Distinct):
+    code: str
+    enabled: bool
+
+    def get_key(self):
+        return self.code
+
+routes = Registry()
+routes.store(Route("local", True))
+routes.store(Route("remote", False))
+assert routes["local"].enabled
+
+snapshot = DataList(routes, type_spec=Route)
+active, inactive = snapshot.split(lambda route: route.enabled)
+assert list(active.report(lambda route: route.code)) == ["local"]
+snapshot.freeze()
+assert snapshot.get("remote") is routes["remote"]
+```
+
+`eq=False` preserves key-based equality from `Distinct`. Use `store()` to
+reject duplicates with `ValueError`, `update()` to allow replacement, and
+`get(key, fallback)` for an optional lookup. Iterate directly for objects.
+Even inherited `keys()` and `items()` can yield objects and object/object
+pairs. Build a conventional mapping with `{r.get_key(): r for r in routes}`.
+
+## Choose a query by its effect
+
+- Use `find(predicate, default)` for the first match, `occurrence()` for a
+  count and `any()` or `all()` for a condition. `filter()`, `filterfalse()`
+  and `report()` yield lazily. Consume them before mutating the source.
+- `split()` leaves the list intact. `extract()` removes matches by default.
+  Use `copy=True` to keep them in the source.
+- For ordinary records use a fixed `key_expr="item.code"`. A declared
+  `Distinct` subclass supplies the key automatically. `freeze()` builds
+  an index and blocks membership changes, but allows sorting and reversal.
+  It does not freeze the objects. Keep keys stable and unique for lookup.
+
+String expressions execute Python through `make_lambda()`. For external
+criteria capture the input as data in a callable such as
+`lambda route: route.code.startswith(prefix)`. Never splice it into source.
