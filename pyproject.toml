@@ -43,11 +43,14 @@ Source = "https://github.com/FirebirdSQL/python3-base"
 [project.entry-points."firebird.base.protobuf"]
 "firebird.base.config" = "firebird.base.config_pb2:DESCRIPTOR"
 
+[project.entry-points."firebird.base.skills"]
+firebird-base = "firebird.base"
+
 [tool.hatch.version]
 path = "src/firebird/base/__about__.py"
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tools/build_skill.py"]
+include = ["src"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/firebird"]
@@ -59,7 +62,6 @@ dependencies = [
 [tool.hatch.envs.default.scripts]
 build-config-proto = "protoc -Ifirebird/base=proto --python_out=src --pyi_out=src firebird/base/config.proto"
 build-test-proto = "protoc -Itests --python_out=./tests --pyi_out=./tests base_test.proto"
-build-skill = "python tools/build_skill.py"
 
 [tool.hatch.envs.hatch-test]
 extra-args = ["-vv"]
@@ -85,6 +87,16 @@ docset = [
   "cd docs ; doc2dash -u https://firebird-base.readthedocs.io/en/latest/ -f -i ./site/assets/fb-favicon.png -n firebird-base ./site/",
   "cd docs; VERSION=$(python -c 'from firebird.base.__about__ import __version__; print(__version__)') && tar --exclude='.DS_Store' -cvzf ../dist/firebird-base-$VERSION-docset.tgz firebird-base.docset",
 ]
+
+[tool.hatch.envs.release]
+detached = true
+python = "3.14"
+installer = "uv"
+dependencies = ["PyYAML>=6", "hatchling"]
+
+[tool.hatch.envs.release.scripts]
+sync-skill-versions = "python tools/skill_release.py sync"
+qualify-skills = "python tools/skill_release.py check {args}"
 
 [tool.ruff]
 target-version = "py311"

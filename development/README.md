@@ -18,6 +18,7 @@ Import the needed submodule directly. `__about__.py` holds the version read by H
 | [hooks](hooks.md) | Event/source callback registry | `types`, `collections` |
 | [logging](logging.md) | Context aware standard logging adapters | Standard library logging |
 | [trace](trace.md) | Trace decorators, runtime trace configuration | `types`, `collections`, `strconv`, `config`, `logging` |
+| [skills](architecture/skills.md) | Embedded skill discovery and installation | Standard library metadata and resources |
 | [signal](signal.md) | Signature checked signals and event sockets | Standard library inspect and weakref |
 
 ## Protobuf generation
@@ -55,8 +56,8 @@ descriptors through the `firebird.base.protobuf` entry point group. The separate
   distribution in `dist/` directory. `development/` is for architecture, module boundaries,
   and maintenance information.
 - The canonical skill is `src/firebird/base/.agents/skills/firebird-base/`. The wheel and
-  sdist include it. `hatch run build-skill` invokes `tools/build_skill.py` to package
-  the same directory as a versioned ZIP in `dist/`. The sdist also includes the builder.
+  sdist include it. `python -m firebird.base.skills` discovers the registered skill
+  and installs a complete physical copy.
   See the [installation instructions](../README.md#agent-skill).
 - Tests mirror modules under `tests/test_*.py`; `config` has one file per option or feature
   under `tests/config/`. Some modules hold global registries or managers, so tests that mutate
@@ -64,6 +65,34 @@ descriptors through the `firebird.base.protobuf` entry point group. The separate
 - Treat `proto/config.proto` and its generated outputs as one change. Preserve protobuf
   field numbers and meanings when evolving the format. Regenerate bindings with a compatible
   protobuf compiler rather than editing generated output by hand.
+
+## Embedded skill release qualification
+
+The existing Hatch version source `src/firebird/base/__about__.py` is authoritative.
+After any authorized package version change, synchronize every registered
+canonical skill's `metadata.provider-version` and inspect the resulting source
+diff before building release artifacts.
+
+```sh
+hatch run release:sync-skill-versions
+hatch build
+```
+
+Qualify the exact candidate wheel and source distribution that will be released.
+Substitute their actual paths in the following command.
+
+```sh
+hatch run release:qualify-skills path/to/candidate.whl path/to/candidate.tar.gz
+```
+
+The qualification command checks all first-party canonical manifests against the project metadata,
+checks both distributions, rebuilds a wheel from the sdist and installs the
+candidate wheel in a disposable virtual environment. It compares all registered
+skill file names and bytes with the canonical source and validates installed
+provider metadata. A missing or stale field fails qualification. YAML parsing is
+confined to the detached release environment; the runtime installer copies the
+source unchanged. This check is a release prerequisite in addition to the usual
+regression, documentation and Git checks.
 
 The module documents below describe implementation boundaries and change points. For public
 API usage, consult the source docstrings and `docs/docs/<module>.md`.

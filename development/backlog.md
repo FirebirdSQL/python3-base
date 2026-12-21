@@ -165,11 +165,11 @@ Establish machinery to work with database schema dependencies.
 - Release role: Target
 - Strategic priority: 50
 - Planning maturity: Approved
-- Execution status: In progress
+- Execution status: Accepted
 - Dependencies: None
 - Effort: M
 - Architectural impact: Local
 - Source: Owner-approved 2.1.0 Embedded Library Skills Integration design
 
 Scope:
-Integrate the firebird-base skill into Python distributions and retain standalone ZIP installation, then critically review and modernize the skill content in a separate increment.
+Integrate the firebird-base skill into Python distributions (I1), critically review and modernize its content (I2), and provide general-purpose embedded skill discovery and installation via `firebird.base.skills`, superseding standalone ZIP distribution (I3).

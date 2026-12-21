@@ -12,3 +12,4 @@
 - [Trace](trace.md)
 - [Protobuf](protobuf.md)
 - [Signal](signal.md)
+- [Skills](skills.md)

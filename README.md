@@ -30,33 +30,42 @@ For module guides and API details, see the [firebird-base documentation](https:/
 
 The [firebird-base skill](src/firebird/base/.agents/skills/firebird-base/SKILL.md) provides
 guidance for using individual modules. Starting with 2.1.0, it is included in the Python
-distributions. In a uv project that declares and has installed `firebird-base`, run
+distributions. With the package installed in the current Python environment, use
+
+```console
+python -m firebird.base.skills list
+python -m firebird.base.skills install firebird-base .agents/skills
+```
+
+Use `hatch run python -m firebird.base.skills` or `uv run python -m firebird.base.skills`
+in those project environments. The destination is the parent directory. Add `--replace`
+to replace an existing copied skill. Existing symbolic links are protected.
+
+For a user-level copy on Linux, run
 
 ```sh
+python -m firebird.base.skills install firebird-base "$HOME/.codex/skills"
+```
+
+The Windows `cmd` equivalent uses `%USERPROFILE%`.
+
+```bat
+python -m firebird.base.skills install firebird-base "%USERPROFILE%\.codex\skills"
+```
+
+The layout also supports [Library Skills](https://library-skills.io/use/).
+In a uv project that declares and has installed `firebird-base`, run
+
+```console
 uvx library-skills scan --json
 uvx library-skills install --skill firebird-base --yes
 ```
 
-[Library Skills](https://library-skills.io/use/) links the skill into the consumer project's
-`.agents/skills/` directory, keeping it aligned with the installed library.
-Add `--claude` for Claude Code or `--copy` if symlinks are impractical. Refresh copied
-skills when upgrading the library.
-
-For manual installation, download `firebird-base-<version>-skill.zip` from
-[GitHub releases](https://github.com/FirebirdSQL/python3-base/releases) and extract
-the complete `firebird-base/` directory into your agent's skill directory.
-Developers can also link directly to the checkout. For example, from a consumer
-project on a system supporting symbolic links, with the destination absent, use
-
-```sh
-mkdir -p .agents/skills
-ln -s /absolute/path/to/firebird-base/src/firebird/base/.agents/skills/firebird-base .agents/skills/firebird-base
-```
-
-The canonical source has moved from `skills/firebird-base/`. Inspect and update any
-existing manual link to the new path, replacing only the link. For manual copies,
-replace the complete skill after retaining any local customizations you need.
-Prefer a single installation per agent/project to avoid competing copies.
+Use `--copy` for a physical copy or `--claude` for Claude Code.
+Developers can link directly to the canonical source directory. See the
+[embedded skill guide](https://firebird-base.readthedocs.io/skills/) for registering
+other packages, installing all skills, replacement semantics and source links.
+Refresh copied installations when upgrading the library.
 
 For user-level manual installations, typical locations are
 

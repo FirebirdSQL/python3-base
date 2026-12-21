@@ -20,6 +20,7 @@ Consult the existing module reference before changing its implementation.
 - [trace](../trace.md)
 - [protobuf](../protobuf.md)
 - [signal](../signal.md)
+- [skills](skills.md)
 
 ## Related guidance
 

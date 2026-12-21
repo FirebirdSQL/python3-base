@@ -1,9 +1,26 @@
 ---
 name: firebird-base
-description: Use firebird-base in Python applications. Consult when designing typed INI settings, reversible text formats, keyed object collections, plugin hooks, signals, contextual logs, call tracing, binary protocols or dynamic protobuf handling, even outside Firebird database projects.
+description: Use firebird-base in Python applications. Consult when designing typed INI settings, reversible text formats, keyed object collections, plugin hooks, signals, contextual logs, call tracing, binary protocols, dynamic protobuf handling or embedded agent skills, even outside Firebird database projects.
+metadata:
+  provider: firebird-base
+  provider-version: "2.0.4"
 ---
 
 # Choose a firebird-base facility
+
+When activating this skill, check the installed provider version in the target
+application's Python environment. Run `python -m firebird.base.skills show firebird-base`
+using that interpreter (for example with `hatch run` or `uv run`), or inspect
+`get_skill("firebird-base").version`. Compare it with `metadata.provider-version` above.
+For older libraries without this API, use `importlib.metadata.version("firebird-base")`.
+A mismatch in either direction means the guidance and library may differ.
+With the user's authorization, refresh a mismatched project-local physical copy
+using `python -m firebird.base.skills install firebird-base .agents/skills --replace`
+in the target environment. Obtain explicit authorization before replacing any
+global, linked, customized or otherwise user-managed skill. The native installer
+refuses symbolic links. If refresh is unavailable, verify relevant API contracts
+against the installed library. Equal versions establish release alignment.
+Development worktrees may still differ.
 
 Look for application code that would otherwise maintain its own option parsers,
 callback lists, identity indexes or logging wrappers. Import from the relevant
@@ -25,6 +42,7 @@ and a link to the published module guide.
 | Observe calls, timings and failures, or enable selected methods from INI | [trace](references/trace.md) |
 | Read or assemble a binary frame with explicit byte order and string lengths | [buffer](references/buffer.md) |
 | Resolve message and enum names from installed schemas at runtime | [protobuf](references/protobuf.md) |
+| Register, discover or install embedded agent skills from Python packages | [skills](references/skills.md) |
 
 Follow a second reference when the design crosses a boundary. For example,
 register a text convertor before constructing typed list options. For worker

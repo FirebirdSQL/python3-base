@@ -118,6 +118,10 @@ Backlog commands use `python3.11 tools/backlog.py` (or another Python 3.11+
 interpreter), or `hatch run workflow:backlog` in the detached Python 3.14 workflow
 environment. The helper is independent of the application runtime.
 
+Release preparation includes synchronizing embedded skill provider versions after
+an authorized package version change and qualifying the candidate wheel and sdist
+using the [embedded skill release procedure](README.md#embedded-skill-release-qualification).
+
 This project uses the Public installation profile. Review the intended
 disclosure of development artifacts before staging.
 

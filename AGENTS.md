@@ -36,6 +36,7 @@ files are the development reference; `docs/docs/` contains published user docume
 - [trace](development/trace.md)
 - [protobuf](development/protobuf.md)
 - [signal](development/signal.md)
+- [skills](development/architecture/skills.md)
 
 <!-- dev-workflow:begin -->
 ## Development workflow

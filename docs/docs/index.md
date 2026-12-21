@@ -31,22 +31,14 @@ pip install firebird-base
 
 The `firebird-base` agent skill provides guidance for using individual modules.
 Starting with 2.1.0, the skill is included in the Python wheel and source distribution.
-With `firebird-base` installed as a dependency in your uv project, run
+With `firebird-base` installed in your Python environment, run
 
-```sh
-uvx library-skills scan --json
-uvx library-skills install --skill firebird-base --yes
+```console
+python -m firebird.base.skills list
+python -m firebird.base.skills install firebird-base .agents/skills
 ```
 
-This installs a project-local skill link. Use `--copy` for a copied installation
-or `--claude` for Claude Code. See the [Library Skills usage guide](https://library-skills.io/use/).
-
-For manual installation, download `firebird-base-<version>-skill.zip` from
-[GitHub releases](https://github.com/FirebirdSQL/python3-base/releases) and extract
-its complete `firebird-base/` directory into your agent's skills directory.
-Developers with a source checkout can link to
-`src/firebird/base/.agents/skills/firebird-base/` directly.
-Update older manual links pointing at `skills/firebird-base/`, and replace older
-manual copies deliberately to avoid duplicate installations. See the
-[repository installation instructions](https://github.com/FirebirdSQL/python3-base#agent-skill)
-for details.
+For Hatch or uv projects, prefix the command with `hatch run` or `uv run`.
+The layout remains compatible with Library Skills, and developers can link directly
+to the canonical source tree. Consult [skills](skills.md) for all installation
+options, replacement semantics and embedding skills in your own packages.
