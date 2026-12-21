@@ -64,7 +64,26 @@ Read applicable contracts, inspect the worktree and implement only the authorize
 
 A separate request establishes the review boundary. Application code and tests remain read-only during review. Inspect actual changes and evaluate each applicable criterion against specific evidence; review only the requested increment. Check boxes only when instructed and supported. Report failures, gaps and unrelated failures separately. Do not fix findings during review.
 
-The implementing agent and reviewer must use the same intended checkout and bounded task baseline. Capture pre-existing work separately. The implementing agent reports exact verification commands, outcomes and tested source state (HEAD plus staged, unstaged and untracked changes). Provide a diff/manifest fingerprint or equivalent provenance when reusing results. The reviewer independently assesses implementation, coverage and evidence; credible tests of the same unchanged source state may be reused without mechanically rerunning the full suite. Distinguish reused from newly executed checks. Run targeted checks for gaps, questionable evidence or changed code, plus any required full-suite gate. Corrections require a new bounded implementation instruction and follow-up review.
+The implementing agent and reviewer must establish the same source baseline and bounded task scope. They may use different physical checkouts when source identity and limits of independent verification are clear. Capture pre-existing work separately. The implementing agent reports exact verification commands, outcomes and tested source state (HEAD plus staged, unstaged and untracked changes). Provide a diff/manifest fingerprint or equivalent provenance when reusing results. The reviewer independently assesses implementation, coverage and evidence; credible tests of the same unchanged source state may be reused without mechanically rerunning the full suite. Distinguish reused from newly executed checks. Run targeted checks for gaps, questionable evidence or changed code, plus any required full-suite gate. Corrections require a new bounded implementation instruction and follow-up review.
+
+When an external reviewer lacks the checkout, optionally prepare a scoped review
+bundle in Git-ignored scratchpad on explicit request or adopted project policy.
+Include the complete binary Git patch covering the authorized paths, including
+untracked additions and deletions, together with the base revision, exact path
+selection, SHA-256 patch fingerprint and per-path before/after Git-content hashes
+and modes. Report tested state, environment, exclusions and limitations.
+Use the bundled `scripts/review_handoff.py` directly from the `$dev-workflow`
+skill and follow its `review-handoff` procedure when available. The reviewer
+verifies source identity and reports what could be inspected or rerun. Prepare a
+new bundle after corrections when external review continues. Before an authorized
+commit, compare the actual staged reviewed paths with the reviewed base and
+patch, and separately identify and authorize acceptance bookkeeping.
+Review patches and their preimages for secrets, unrelated work and disclosure
+limits before authorized sharing. Scratchpad can be mirrored under an explicitly
+authorized handoff. Bundle preparation is an evidence preparation step only and
+leaves application code and the real index intact. Independent review, Owner
+acceptance, staging, commit and disclosure follow their existing authorization
+rules. Ordinary local reviews proceed without a bundle.
 
 The Owner grants final acceptance. When authorized, record Accepted status consistently and add a concise final acceptance summary (decision date, accepted scope, reviewed source state and lasting qualifications). An accepted increment does not complete an unfinished specification. Accepted specifications remain in place until explicit archival authorization; preserve identity, evidence and links when moving them. Backlog entries remain active until release or explicit cancellation/supersession.
 
@@ -173,6 +192,12 @@ post-repair review material; do not promote the defect report itself. Promote
 only enduring contracts, decisions and appropriate non-defect evidence. Project confidentiality rules
 apply to all locations. In a public project review intended disclosure of artifacts
 before staging: never include private business, environment, customer or personal data.
+
+Optional external review bundles belong in a new Git-ignored scratchpad topic or
+review directory for each reviewed snapshot. Keep them while review and commit
+identity remain unresolved. Propose their deletion, including any mirror
+consequences, at closure under the normal retention rules. Never stage the
+bundles or preserve them as permanent maintenance dossiers.
 
 Prefer reusing relevant artifacts and recording lasting decisions in the owning
 contract/specification rather than writing another summary. Temporary artifacts

@@ -59,7 +59,10 @@ conflict, stop the affected work and ask the Owner.
   independent acceptance, staging/commit and release are separate decisions.
 - Leave work unstaged and uncommitted unless explicitly authorized. Review actual
   changes independently; do not fix issues in a review-only task. Report exact
-  verification commands, results, tested source state and limitations.
+  verification commands, results, tested source state and limitations. When
+  explicitly requested, use the bundled `$dev-workflow` review-handoff procedure
+  to prepare a scoped, Git-ignored external review bundle. Verify its identity
+  before an authorized commit and share only under authorized policy.
 - Keep approved contracts and historical evidence intact. Reconciliation Check
   does not authorize Apply. Prefer proportionate implementation and tests.
 - Follow project-specific verification, environment and confidentiality rules.
