@@ -10,9 +10,9 @@
 
 The framework is based around two classes:
 
-* [Config][firebird.base.config.Config] - Collection of configuration options and sub-collections.
-  Particular configuration is then realized as descendant from this class, that defines configuration
-  options in constructor, and customize the validation when required.
+* [Config][firebird.base.config.Config] - Typed application configuration, organized into options
+  and nested configurations. A subclass defines these options in its constructor and can
+  customize validation.
 * [Option][firebird.base.config.Option] - Abstract base class for configuration options,
   where descendants implement handling of particular data type. This module provides
   implementation for next data types: [str][], [int][], [float][], [bool][], [decimal.Decimal][],
@@ -22,6 +22,14 @@ The framework is based around two classes:
   [PyCallable][firebird.base.types.PyCallable].
   It also provides special options [ConfigOption][firebird.base.config.ConfigOption] and
   [ConfigListOption][firebird.base.config.ConfigListOption].
+
+`ConfigParser` is the configuration input interface. It can be populated from one
+or more INI files, strings, dictionaries, or values supplied programmatically.
+`Config.load_config()` reads the resulting values, applies type conversions and
+updates the configuration. The application accesses typed values through its
+options. `Config` has no representation of the original configuration document
+and does not track the origin of individual values, comments, formatting or
+interpolation expressions.
 
 Use `ConfigOption` for one nested `Config` object whose section name is stored in an
 option. Use `ConfigListOption` for a list of nested `Config` objects: its option value
@@ -43,12 +51,6 @@ are supported.
 !!! tip
     You may use `get_directory_scheme()` function to get the scheme suitable for platform
     where your application is running.
-
-!!! tip
-    If your configurations contain secrets like passwords or access tokens, that would be
-    read from files via [configparser][], you should consider to use
-    [EnvExtendedInterpolation][firebird.base.config.EnvExtendedInterpolation]
-    that has support for option values defined via environment variables.
 
 ### Usage
 First, you need to define your own configuration.
@@ -97,20 +99,26 @@ Has three options and two sub-configs.
 !!! important
     Option must be assigned to `Config` attributes with the same name as option name.
 
-Typically you need only one instance of your configuration class in application.
+Typically an application uses a configuration instance to hold its effective settings.
 
 ```python
 app_config: SampleConfig = SampleConfig()
-
 ```
-Typically, your application is configured using file(s) in `configparser` format. You may
-create initial one using `Config.get_config()` method.
 
-!!! note
-    [Config.get_config][firebird.base.config.Config.get_config] works with current configuration
-    values. When called on "empty" instance it returns "default" configuration. Option values
-    that match the default are returned as commented assignments. This also applies
-    with `plain=True`, which omits descriptions, type information and required markers.
+#### Generating configuration templates
+
+[Config.get_config()][firebird.base.config.Config.get_config] is primarily intended
+to generate configuration templates. Prefer a newly constructed instance for a
+default template.
+
+```python
+template = SampleConfig().get_config()
+```
+
+By default, the output includes descriptions, type information and required
+markers. Values equal to their defaults appear as commented assignments.
+`plain=True` omits explanatory comments and annotations but retains those
+assignments. In either mode, output reflects the instance's current values.
 
 Generating a template does not call `validate()`. An unnamed optional section is
 omitted. A `ConfigOption` without a section name still appears in the parent,
@@ -120,23 +128,9 @@ written. Give a required root or directly embedded configuration and each
 `ValueError` to avoid losing the section's data.
 
 !!! warning "Defaults can contain secrets"
-    A commented assignment can expose a secret, including a default obtained from
-    the environment. Removing an active option after parsing does not remove a
-    comment from the original text. For a single section, select the options safe
-    to persist **before** rendering them. For example, to store only host and port:
-
-    ```python
-    text = f"[{server.name}]\n" + "".join(
-        option.get_config(plain=True)
-        for option in server.options if option.name in {"host", "port"}
-    )
-    ```
-
-With `EnvExtendedInterpolation`, a reference such as `${env:DB_PATH}` inserts the
-environment value literally. Dollar signs inside it are data. In the INI text,
-`$$` still escapes a dollar sign and references to other options still expand.
-Keep the original reference if you need to save it later. Rendering a loaded
-option writes its current value, which may contain the expanded secret.
+    Even a fresh instance can have sensitive defaults obtained from the environment.
+    Review templates before saving or publishing them. Commented default assignments
+    and `plain=True` offer no confidentiality.
 
 For multiline strings and Python code, the first line marked with `|` sets the
 indentation margin after the bar. Subsequent marked lines lose at most that much
@@ -149,8 +143,6 @@ to leading whitespace on the assignment line.
 Here is the default template for the example above.
 
 ```ini
->>> print(app_config.get_config())
-
 [sample-config]
 ;
 ; Sample Config.
@@ -205,25 +197,37 @@ Here is the default template for the example above.
 ; Type: str
 ;password = <UNDEFINED>
 ```
-To read the configuration from file, use the [configparser.ConfigParser][] and pass it
-to [Config.load_config()][firebird.base.config.Config.load_config] method.
+#### Loading configuration
 
-Example configuration file:
+Populate a [configparser.ConfigParser][] and pass it to
+[Config.load_config()][firebird.base.config.Config.load_config].
+When using interpolation, expressions and references between sections belong to
+that parser's configuration document context.
+
+With [EnvExtendedInterpolation][firebird.base.config.EnvExtendedInterpolation],
+`${env:DB_PATH}` inserts the environment value literally, including dollar signs.
+In INI text, `$$` still escapes a dollar sign and references to other options
+expand as usual. This permits supplying credentials through environment variables.
+
+For this example, supply `MYAPP_DB_PASSWORD` in the environment and save the
+following as `myapp.cfg`.
 
 ```ini
 ; myapp.cfg
 
 [DEFAULT]
-password = masterkey
+password = ${env:MYAPP_DB_PASSWORD}
 
 [sample-config]
 opt_str = Lorem ipsum
 enum_list = ready, finished, aborted
 
+[databases]
+primary = primary
+
 [master-db]
-database = primary
+database = ${databases:primary}
 user = tester
-password = lockpick
 
 [backup-db]
 database = secondary
@@ -231,41 +235,109 @@ database = secondary
 
 ```python
 from configparser import ConfigParser
+from firebird.base.config import EnvExtendedInterpolation
 
-cfg = ConfigParser()
-cfg.read('myapp.cfg')
+cfg = ConfigParser(interpolation=EnvExtendedInterpolation())
+cfg.read(['myapp.cfg', 'myapp.local.cfg'])
+cfg.read_dict({'sample-config': {'opt_int': '7'}})
 app_config.load_config(cfg)
-
+app_config.validate()
 ```
-Access to configuration values is through attributes on your `Config` instance, and
-their `value` attribute.
+
+Here the optional local file can override settings from the first file, and the
+dictionary supplies a final programmatic override. The parser resolves
+`${databases:primary}` using the helper section in the input. `Config` receives
+the resulting settings without their source history. Without any local overrides,
+the following assertions hold.
 
 ```python
->>> app_config.opt_str.value
-Lorem ipsum
->>> app_config.opt_int.value
->>> app_config.enum_list.value
-[READY, FINISHED, ABORTED]
->>> app_config.master_db.database.value
-primary
->>> app_config.master_db.user.value
-tester
->>> app_config.master_db.password.value
-lockpick
->>> app_config.backup_db.database.value
-secondary
->>> app_config.backup_db.user.value
-SYSDBA
->>> app_config.backup_db.password.value
-masterkey
-
+assert app_config.opt_str.value == 'Lorem ipsum'
+assert app_config.opt_int.value == 7
+assert app_config.enum_list.value == [
+    SampleEnum.READY, SampleEnum.FINISHED, SampleEnum.ABORTED
+]
+assert app_config.master_db.database.value == 'primary'
+assert app_config.master_db.user.value == 'tester'
+assert app_config.backup_db.database.value == 'secondary'
+assert app_config.backup_db.user.value == 'SYSDBA'
 ```
+
+#### Editing and exporting configuration
+
+Use the original configuration document for writeback. `get_config()`
+reconstructs INI from effective typed values, so it cannot reproduce original
+interpolation expressions, comments, formatting, unknown options or the placement
+of settings across input files. For example, after loading the configuration above,
+`cfg.get('master-db', 'password', raw=True)` returns
+`'${env:MYAPP_DB_PASSWORD}'`, while the corresponding option holds the resolved
+password. Rendering that populated instance can expose the password in the
+generated INI and can change the meaning of literal interpolation characters on
+a subsequent load.
+
+Avoid writing `app_config.get_config(plain=True)` over `myapp.cfg`.
+When editing a document, use a parser for the particular source being edited.
+For example, change a user name while retaining unresolved references.
+
+```python
+document = ConfigParser(interpolation=None)
+document.read('myapp.cfg')
+document.set('master-db', 'user', 'reporter')
+assert document.get('master-db', 'password') == '${env:MYAPP_DB_PASSWORD}'
+assert document.get('master-db', 'database') == '${databases:primary}'
+```
+
+`ConfigParser.write()` can serialize this parser if normalized INI is acceptable.
+When comments, formatting or the exact representation must be preserved, use an
+editor that retains those details. For layered configurations, edit the intended
+source individually.
+
+Applications are responsible for choosing which values may be persisted or exported
+and preventing credential exposure. For example, construct a separate parser
+containing only the approved connection settings for an export.
+
+```python
+export = ConfigParser(interpolation=None)
+export.read_dict({
+    'master-db': {
+        'database': app_config.master_db.database.value,
+        'user': app_config.master_db.user.value,
+    }
+})
+```
+
+The permitted fields depend on the application's own persistence policy. Removing an
+active parsed password option from generated INI does not necessarily remove a
+commented password assignment from the original text.
+
 ## ConfigProto
 
-You can transfer configuration (state) between instances of your `Config` classes using
+For efficient configuration state serialization, cloning and transfer (including
+transmission to worker processes), use
 Google Protocol Buffer message `firebird.base.ConfigProto` and methods
 [Config.save_proto()][firebird.base.config.Config.save_proto] and
 [Config.load_proto()][firebird.base.config.Config.load_proto].
+
+For example, serialize a populated configuration and restore it in a fresh
+instance with the same option definitions.
+
+```python
+from firebird.base.config import ConfigProto
+
+message = ConfigProto()
+app_config.save_proto(message)
+payload = message.SerializeToString()
+
+worker_config = SampleConfig()
+worker_config.load_proto(ConfigProto.FromString(payload))
+worker_config.validate()
+assert worker_config.opt_int.value == app_config.opt_int.value
+```
+
+The message carries option state, including sensitive values if present. It has
+no original document representation and provides no secret filtering. Use a
+trusted recipient and handle the payload according to the sensitivity of its
+contents. Loading is an overlay, so use a fresh destination for cloning and
+ensure its defaults correspond to the sender's configuration definitions.
 
 The protobuf message is defined in `/proto/config.proto`.
 
@@ -299,17 +371,10 @@ message ConfigProto {
 ```
 
 !!! note
-    You can use it directly or via [firebird.base.protobuf][] registry.
-
-    ```python
-    # Direct use
-    from firebird.base.config import ConfigProto
-    cfg_msg = ConfigProto()
-    ```
-
-    Because the proto file is NOT registered in `protobuf` registry, you must register
-    it manually. The proto file is listed in `pyproject.toml` under **"firebird.base.protobuf"**
-    entrypoint, so use `load_registered('firebird.base.protobuf')` for its registration.
+    Besides direct use as above, `ConfigProto` is available via the
+    [firebird.base.protobuf][] registry after registration.
+    The descriptor is listed in `pyproject.toml` under the
+    **"firebird.base.protobuf"** entry-point group.
 
     ```python
     from firebird.base.protobuf import load_registered, create_message

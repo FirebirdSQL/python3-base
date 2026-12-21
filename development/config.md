@@ -7,7 +7,8 @@ This module has two related parts. `DirectoryScheme` and its Windows, Linux, and
 implementations choose application directories through `get_directory_scheme()`. The
 macOS directory scheme uses `TMPDIR` when set and `/tmp` when absent, with the
 application name and optional version appended. The configuration
-framework uses `Config` as a nested container and `Option[T]` as the base for typed values.
+framework uses `Config` as a nested container for typed application configuration
+and `Option[T]` as the base for typed values.
 `Config` discovers child options and child configurations assigned as attributes. Options
 carry defaults, required status, validation, string conversion, and serialization behavior.
 
@@ -32,17 +33,31 @@ evaluating annotation strings during validation.
 Loading Python callable options can execute Python code before signature validation.
 Use trusted INI and protobuf sources for executable options.
 
-`load_config()` reads `configparser` sections. `EnvExtendedInterpolation` adds `${env:VAR}`
-interpolation. Treat substituted environment values as literal data. INI references
-still expand recursively. Strings, code and callables share the vertical-bar margin
+`ConfigParser` is the configuration input interface. It can combine multiple sources
+and programmatically supplied values. `load_config()` updates the typed option values
+from the parser. Interpolation and section references are evaluated in the parser's
+document context. `EnvExtendedInterpolation` adds `${env:VAR}` interpolation, treating
+substituted environment values as literal data while other INI references expand
+recursively. `Config` retains effective values without recording their source or
+original representation. Strings, code and callables share the vertical-bar margin
 convention. Test generated text through the parser as well as hand-written blocks.
-`get_config()` generates incomplete templates independently of validation. Skip unnamed
+
+`get_config()` is primarily a template generator, independent of validation. Skip unnamed
 optional sections and unnamed `ConfigOption` targets while retaining their parent
-assignments. Reject unnamed required direct sections and unnamed list items. Both
-output modes include commented defaults, so select safe options before persisting text.
-`get_config()` writes an INI representation. `load_proto()` and `save_proto()` exchange values
-via `ConfigProto`; `proto/config.proto` defines its `Value` oneof and nested configuration
-maps. Preserve field numbering and existing value meanings when changing this format.
+assignments. Reject unnamed required direct sections and unnamed list items. Prefer a
+fresh instance for default templates. Both output modes include commented defaults,
+which may themselves contain environment-derived secrets. Rendering populated instances
+serializes effective values, so it cannot preserve the original expressions, comments
+or source layout. Applications own document editing, selection of persistable or
+exportable values and confidentiality. `plain=True` controls explanatory output only.
+Keep those responsibilities at the application boundary.
+
+`load_proto()` and `save_proto()` support efficient configuration state serialization,
+cloning and transfer, including worker processes. Save into a fresh `ConfigProto`
+and load into a compatible configuration definition. The reader overlays existing
+state. The payload carries values without document provenance or secret filtering.
+`proto/config.proto` defines its `Value` oneof and nested configuration maps. Preserve
+field numbering and existing value meanings when changing this format.
 
 For both list options, check the option map entry and the `as_string` oneof before
 interpreting the value. Absence preserves the destination. An explicitly empty string
